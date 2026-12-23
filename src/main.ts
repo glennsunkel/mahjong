@@ -27,13 +27,14 @@ interface Settings {
   muted: boolean;
   voice: boolean;
   hints: boolean;
+  manualDraw: boolean;
   /** Currency sign shown in front of every amount. */
   currency: string;
   /** Money one scoring point is worth. A 1-tai hand pays one point per share. */
   stake: number;
 }
 
-const DEFAULTS: Settings = { skills: ['skilled', 'skilled'], minTai: 3, rounds: 1, speed: 1, volume: 0.8, muted: false, voice: true, hints: false, currency: 'RM', stake: 0.1 };
+const DEFAULTS: Settings = { skills: ['skilled', 'skilled'], minTai: 3, rounds: 1, speed: 1, volume: 0.8, muted: false, voice: true, hints: false, manualDraw: true, currency: 'RM', stake: 0.1 };
 const SETTINGS_KEY = 'mahjong3.settings';
 const MATCH_KEY = 'mahjong3.match';
 const NAMES = ['You', 'Auntie Mei', 'Uncle Wong'];
@@ -87,6 +88,7 @@ function applySettings(): void {
   sound.voiceOn = settings.voice;
   sound.applyVolume();
   table.speed = settings.speed;
+  table.manualDraw = settings.manualDraw;
   table.formatMoney = (points) => money(points);
   document.documentElement.style.setProperty('--speed', String(settings.speed));
   if (table.hints !== settings.hints) {
@@ -200,6 +202,7 @@ function showSettings(): void {
     <h3>Table</h3>
     <div class="field"><label>Game speed</label>${seg('speed', [['1.5', 'Relaxed'], ['1', 'Normal'], ['0.6', 'Fast']], String(settings.speed))}</div>
     <div class="field"><label>Tile helper marks<small>Small numbers and letters in the tile corner</small></label>${seg('hints', [['off', 'Off'], ['on', 'On']], settings.hints ? 'on' : 'off')}</div>
+    <div class="field"><label>Taking a tile<small>Tap the wall to take your tile, or have it come to you by itself</small></label>${seg('manualDraw', [['on', 'I tap the wall'], ['off', 'Automatic']], settings.manualDraw ? 'on' : 'off')}</div>
     <h3>Sound</h3>
     <div class="field"><label>Volume</label><input type="range" min="0" max="1" step="0.05" value="${settings.volume}" data-range="volume" /></div>
     <div class="field"><label>Spoken calls<small>${sound.hasVoice() ? 'Calls are spoken in Chinese' : 'Needs a Chinese voice on this device; none found yet'}</small></label>${seg('voice', [['off', 'Off'], ['on', 'On']], settings.voice ? 'on' : 'off')}</div>
@@ -217,6 +220,7 @@ function showSettings(): void {
     if (name === 'currency') settings.currency = value;
     if (name === 'stake') settings.stake = Number(value);
     if (name === 'hints') settings.hints = value === 'on';
+    if (name === 'manualDraw') settings.manualDraw = value === 'on';
     if (name === 'voice') settings.voice = value === 'on';
     applySettings();
     table.render(true);

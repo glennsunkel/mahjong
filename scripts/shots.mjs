@@ -20,6 +20,9 @@ for (const [name, w, h] of [['desktop', 1366, 768], ['phone', 390, 844]]) {
   let shots = 0;
   for (let step = 0; step < 400; step++) {
     if (await page.$('[data-act="next"]')) break;
+    // Our tile waits on the wall until it is tapped.
+    const take = await page.$('.tile.take');
+    if (take) await take.click({ force: true });
     const acts = await page.$$('.actions.show .act');
     if (acts.length > 0) {
       const labels = await Promise.all(acts.map((a) => a.innerText()));

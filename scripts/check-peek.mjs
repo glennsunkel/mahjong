@@ -7,6 +7,9 @@ await page.evaluate(() => localStorage.setItem('mahjong3.settings', JSON.stringi
 await page.reload();
 await page.click('[data-act="new"]');
 for (let step = 0; step < 600 && !(await page.$('[data-act="peek"]')); step++) {
+  // Our tile waits on the wall until it is tapped.
+  const take = await page.$('.tile.take');
+  if (take) await take.click({ force: true });
   const acts = await page.$$('.actions.show .act');
   if (acts.length > 0) {
     const labels = await Promise.all(acts.map((a) => a.innerText()));

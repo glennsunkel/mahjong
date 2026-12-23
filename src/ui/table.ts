@@ -55,6 +55,8 @@ export class TableView {
   readonly sound: Sound;
   speed = 1;
   hints = false;
+  /** When true, the player taps the wall to take their tile. When false, it comes to the hand by itself. */
+  manualDraw = true;
   players: PlayerInfo[] = [];
   match: MatchState | null = null;
 
@@ -75,6 +77,8 @@ export class TableView {
   private hintId: number | null = null;
   private winTileId: number | null = null;
   private claimTileId: number | null = null;
+  /** The player's next tile, still on the wall until they tap it. */
+  private takePrompt: { id: number; resolve: () => void } | null = null;
   private turnPrompt: { options: TurnOptions; resolve: (a: TurnAction) => void } | null = null;
   private bannerPos: { x: number; y: number }[] = [];
   /** Each tile's place in the wall as it was built, before any tile was taken. */
@@ -133,6 +137,8 @@ export class TableView {
     this.selectedId = null;
     this.hintId = null;
     this.winTileId = null;
+    this.takePrompt = null;
+    this.root.classList.remove('await-draw');
     this.claimTileId = null;
     this.turnPrompt = null;
     this.hideActions();
@@ -484,6 +490,13 @@ export class TableView {
       }
     });
 
+    // The player's next tile waits on the wall, glowing, until they take it.
+    if (this.takePrompt) {
+      const index = this.wallIndex.get(this.takePrompt.id) ?? 0;
+      const place = slot(index, index % 2 === 1 && occupied.has(index - 1));
+      out.set(this.takePrompt.id, { ...place, z: place.z + 30, cls: 'wall take' });
+    }
+
     return out;
   }
 
@@ -538,7 +551,7 @@ export class TableView {
       this.root.classList.remove('no-anim');
     }
     this.renderPlates();
-    this.wallCount.textContent = String(this.state.wall.length);
+    this.wallCount.textContent = String(this.state.wall.length + (this.takePrompt ? 1 : 0));
     this.wallChip.classList.toggle('low', this.state.wall.length <= 8);
   }
 
@@ -632,6 +645,7 @@ export class TableView {
         await this.wait(520);
         break;
       case 'draw':
+        if (e.seat === 0 && this.manualDraw && state.drawnId !== null) await this.promptTake(state.drawnId);
         this.render();
         this.sound.draw();
         await this.wait(e.seat === 0 ? 300 : 400);
@@ -708,9 +722,30 @@ export class TableView {
     return `<span class="act-glyph">${glyphSvg(glyph, 'currentColor')}</span><span class="act-label">${label}</span>`;
   }
 
+  /** Leaves the player's next tile on the wall, glowing, and waits for a tap on the wall. */
+  private promptTake(id: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      this.takePrompt = { id, resolve };
+      this.root.classList.add('await-draw');
+      this.showActions([], 'Your turn — tap the glowing tile on the wall to take it');
+      this.render();
+    });
+  }
+
   private onTileClick(id: number): void {
-    const prompt = this.turnPrompt;
     const state = this.state;
+    const take = this.takePrompt;
+    if (take && state) {
+      // A tap anywhere on the wall counts, because wall tiles are small on a phone.
+      if (id !== take.id && !state.wall.some((t) => t.id === id)) return;
+      this.sound.unlock();
+      this.takePrompt = null;
+      this.root.classList.remove('await-draw');
+      this.hideActions();
+      take.resolve();
+      return;
+    }
+    const prompt = this.turnPrompt;
     if (!prompt || !state) return;
     if (!state.players[0].hand.some((t) => t.id === id)) return;
     this.sound.unlock();
