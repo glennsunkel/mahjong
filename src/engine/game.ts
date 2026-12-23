@@ -1,0 +1,431 @@
+import { isComplete, type HandSet } from './hand';
+import { basePoints, scoreHand, type ScoreResult } from './scoring';
+import { EAST, JOKER, buildTiles, countKinds, isBonus, isDot, shuffle, sortTiles, type Rng, type Tile } from './tiles';
+
+export const PLAYERS = 3;
+
+export interface TableMeld {
+  type: 'chow' | 'pong' | 'kong';
+  tiles: Tile[];
+  concealed: boolean;
+  /** Seat the claimed tile came from, when it was claimed. */
+  from?: number;
+  claimedId?: number;
+}
+
+export interface PlayerState {
+  seat: number;
+  hand: Tile[];
+  melds: TableMeld[];
+  bonus: Tile[];
+  discards: Tile[];
+}
+
+export interface HandState {
+  players: PlayerState[];
+  wall: Tile[];
+  dealer: number;
+  roundWind: number;
+  minTai: number;
+  turn: number;
+  /** Tile the current player has just drawn, shown apart from the hand. */
+  drawnId: number | null;
+  lastDiscard: { tile: Tile; from: number } | null;
+}
+
+export type TurnAction = { type: 'discard'; tileId: number } | { type: 'win' } | { type: 'kong'; kind: number };
+
+export interface TurnOptions {
+  canWin: boolean;
+  /** Kinds the player may declare a kong of. */
+  kongs: number[];
+}
+
+export type ClaimAction =
+  | { type: 'pass' }
+  | { type: 'win' }
+  | { type: 'pong' }
+  | { type: 'kong' }
+  | { type: 'chow'; tileIds: [number, number] };
+
+export interface ClaimOptions {
+  tile: Tile;
+  from: number;
+  canWin: boolean;
+  canPong: boolean;
+  canKong: boolean;
+  /** Each entry is the two hand tiles that complete a chow with the discard. */
+  chows: [Tile, Tile][];
+}
+
+export interface Agent {
+  chooseTurn(state: HandState, seat: number, options: TurnOptions): Promise<TurnAction> | TurnAction;
+  chooseClaim(state: HandState, seat: number, options: ClaimOptions): Promise<ClaimAction> | ClaimAction;
+}
+
+export type GameEvent =
+  | { type: 'deal' }
+  | { type: 'bonus'; seat: number; tile: Tile }
+  | { type: 'draw'; seat: number; replacement: boolean }
+  | { type: 'discard'; seat: number; tile: Tile }
+  | { type: 'claim'; seat: number; from: number; call: 'chow' | 'pong' | 'kong' }
+  | { type: 'kong'; seat: number; concealed: boolean }
+  | { type: 'win'; result: HandResult }
+  | { type: 'exhausted' };
+
+export interface HandResult {
+  winner: number | null;
+  /** Seat that discarded the winning tile; null for a self-drawn win or a draw. */
+  discarder: number | null;
+  score: ScoreResult | null;
+  /** Points won or lost by each seat. */
+  payments: number[];
+  winningTileId: number | null;
+}
+
+export type EventSink = (event: GameEvent, state: HandState) => Promise<void> | void;
+
+export const seatWindOf = (state: Pick<HandState, 'dealer'>, seat: number) =>
+  EAST + ((seat - state.dealer + PLAYERS) % PLAYERS);
+
+export function meldToSet(m: TableMeld): HandSet {
+  const kinds = m.tiles.map((t) => t.kind).sort((a, b) => a - b);
+  return { type: m.type, kind: kinds[0], jokers: 0, concealed: m.concealed };
+}
+
+/** Scores the seat's hand as a win. `extra` is a discard being claimed for the win. */
+export function evaluateWin(
+  state: HandState,
+  seat: number,
+  extra: Tile | null,
+  selfDraw: boolean,
+  replacement: boolean,
+): ScoreResult | null {
+  const p = state.players[seat];
+  if (extra && (extra.kind === JOKER || isBonus(extra.kind))) return null;
+  const tiles = extra ? [...p.hand, extra] : p.hand;
+  const { counts, jokers } = countKinds(tiles);
+  const setsNeeded = 4 - p.melds.length;
+  if (!isComplete(counts, jokers, setsNeeded)) return null;
+  return scoreHand({
+    counts,
+    jokers,
+    exposed: p.melds.map(meldToSet),
+    bonus: p.bonus.map((t) => t.kind),
+    seatWind: seatWindOf(state, seat),
+    roundWind: state.roundWind,
+    selfDraw,
+    replacement,
+  });
+}
+
+export function kongOptions(p: PlayerState): number[] {
+  const { counts } = countKinds(p.hand);
+  const kinds: number[] = [];
+  counts.forEach((c, k) => {
+    if (c === 4) kinds.push(k);
+    else if (c >= 1 && p.melds.some((m) => m.type === 'pong' && m.tiles[0].kind === k)) kinds.push(k);
+  });
+  return kinds;
+}
+
+export function chowOptions(hand: Tile[], discard: Tile): [Tile, Tile][] {
+  if (!isDot(discard.kind)) return [];
+  const find = (k: number) => (k >= 0 && k <= 8 ? hand.find((t) => t.kind === k) : undefined);
+  const out: [Tile, Tile][] = [];
+  for (const [a, b] of [[-2, -1], [-1, 1], [1, 2]]) {
+    const x = find(discard.kind + a);
+    const y = find(discard.kind + b);
+    if (x && y) out.push([x, y]);
+  }
+  return out;
+}
+
+export function claimOptions(state: HandState, seat: number, tile: Tile, from: number): ClaimOptions {
+  const p = state.players[seat];
+  const claimable = tile.kind !== JOKER && !isBonus(tile.kind);
+  const same = p.hand.filter((t) => t.kind === tile.kind).length;
+  const score = claimable ? evaluateWin(state, seat, tile, false, false) : null;
+  const wallLeft = state.wall.length > 0;
+  return {
+    tile,
+    from,
+    canWin: !!score && score.tai >= state.minTai,
+    canPong: claimable && same >= 2,
+    canKong: claimable && same >= 3 && wallLeft,
+    chows: claimable && seat === (from + 1) % PLAYERS ? chowOptions(p.hand, tile) : [],
+  };
+}
+
+export const hasAnyClaim = (o: ClaimOptions) => o.canWin || o.canPong || o.canKong || o.chows.length > 0;
+
+function newHandState(dealer: number, roundWind: number, minTai: number, rng: Rng): HandState {
+  const wall = shuffle(buildTiles(), rng);
+  const players: PlayerState[] = [];
+  for (let s = 0; s < PLAYERS; s++) players.push({ seat: s, hand: [], melds: [], bonus: [], discards: [] });
+  return { players, wall, dealer, roundWind, minTai, turn: dealer, drawnId: null, lastDiscard: null };
+}
+
+function payments(winner: number, discarder: number | null, tai: number): number[] {
+  const base = basePoints(tai);
+  const pay = [0, 0, 0];
+  for (let s = 0; s < PLAYERS; s++) {
+    if (s === winner) continue;
+    const amount = discarder === null || discarder === s ? base * 2 : base;
+    pay[s] -= amount;
+    pay[winner] += amount;
+  }
+  return pay;
+}
+
+export interface HandConfig {
+  dealer: number;
+  roundWind: number;
+  minTai: number;
+  rng: Rng;
+  agents: Agent[];
+  emit?: EventSink;
+  /** Called once with the fresh state before the deal, so a screen can attach to it. */
+  onState?: (state: HandState) => void;
+}
+
+/** Plays one hand from the deal to a win or an empty wall. */
+export async function playHand(cfg: HandConfig): Promise<{ state: HandState; result: HandResult }> {
+  const state = newHandState(cfg.dealer, cfg.roundWind, cfg.minTai, cfg.rng);
+  cfg.onState?.(state);
+  const emit = async (e: GameEvent) => {
+    if (cfg.emit) await cfg.emit(e, state);
+  };
+  const { players, wall } = state;
+
+  // Deal 13 tiles each.
+  for (let n = 0; n < 13; n++) for (let i = 0; i < PLAYERS; i++) players[(cfg.dealer + i) % PLAYERS].hand.push(wall.pop()!);
+  for (const p of players) sortTiles(p.hand);
+  await emit({ type: 'deal' });
+
+  /** Shows bonus tiles in the seat's hand and draws replacements. False when the wall ran out. */
+  const settleBonus = async (seat: number): Promise<boolean> => {
+    const p = players[seat];
+    for (;;) {
+      const idx = p.hand.findIndex((t) => isBonus(t.kind));
+      if (idx < 0) return true;
+      const [tile] = p.hand.splice(idx, 1);
+      p.bonus.push(tile);
+      if (state.drawnId === tile.id) state.drawnId = null;
+      await emit({ type: 'bonus', seat, tile });
+      const next = wall.shift();
+      if (!next) return false;
+      p.hand.push(next);
+      state.drawnId = next.id;
+      await emit({ type: 'draw', seat, replacement: true });
+    }
+  };
+
+  const exhausted = async () => {
+    state.drawnId = null;
+    await emit({ type: 'exhausted' });
+    return { state, result: { winner: null, discarder: null, score: null, payments: [0, 0, 0], winningTileId: null } };
+  };
+
+  const finish = async (winner: number, discarder: number | null, score: ScoreResult, winningTileId: number | null) => {
+    const result: HandResult = { winner, discarder, score, payments: payments(winner, discarder, score.tai), winningTileId };
+    await emit({ type: 'win', result });
+    return { state, result };
+  };
+
+  for (let i = 0; i < PLAYERS; i++) {
+    const seat = (cfg.dealer + i) % PLAYERS;
+    if (!(await settleBonus(seat))) return exhausted();
+    state.drawnId = null;
+    sortTiles(players[seat].hand);
+  }
+
+  let seat = cfg.dealer;
+  let needDraw = true;
+  let replacement = false;
+  let mayWin = true;
+
+  for (;;) {
+    state.turn = seat;
+    const p = players[seat];
+
+    if (needDraw) {
+      const tile = wall.pop();
+      if (!tile) return exhausted();
+      p.hand.push(tile);
+      state.drawnId = tile.id;
+      await emit({ type: 'draw', seat, replacement });
+      const hadBonus = isBonus(tile.kind);
+      if (!(await settleBonus(seat))) return exhausted();
+      if (hadBonus) replacement = true;
+    }
+
+    // The player acts until a tile is discarded.
+    let discard: Tile | null = null;
+    while (!discard) {
+      const score = mayWin ? evaluateWin(state, seat, null, true, replacement) : null;
+      const options: TurnOptions = {
+        canWin: !!score && score.tai >= state.minTai,
+        kongs: wall.length > 0 ? kongOptions(p) : [],
+      };
+      const action = await cfg.agents[seat].chooseTurn(state, seat, options);
+
+      if (action.type === 'win' && options.canWin && score) {
+        return finish(seat, null, score, state.drawnId);
+      }
+
+      if (action.type === 'kong' && options.kongs.includes(action.kind)) {
+        const k = action.kind;
+        const added = p.melds.find((m) => m.type === 'pong' && m.tiles[0].kind === k);
+        if (added) {
+          const idx = p.hand.findIndex((t) => t.kind === k);
+          added.tiles.push(...p.hand.splice(idx, 1));
+          added.type = 'kong';
+        } else {
+          const four = p.hand.filter((t) => t.kind === k);
+          p.hand = p.hand.filter((t) => t.kind !== k);
+          p.melds.push({ type: 'kong', tiles: four, concealed: true });
+        }
+        state.drawnId = null;
+        sortTiles(p.hand);
+        await emit({ type: 'kong', seat, concealed: !added });
+        const next = wall.shift();
+        if (!next) return exhausted();
+        p.hand.push(next);
+        state.drawnId = next.id;
+        replacement = true;
+        mayWin = true;
+        await emit({ type: 'draw', seat, replacement: true });
+        if (!(await settleBonus(seat))) return exhausted();
+        continue;
+      }
+
+      const wanted = action.type === 'discard' ? p.hand.findIndex((t) => t.id === action.tileId) : -1;
+      // An invalid choice falls back to the newest tile so the hand can never stall.
+      const idx = wanted >= 0 ? wanted : p.hand.length - 1;
+      [discard] = p.hand.splice(idx, 1);
+    }
+
+    sortTiles(p.hand);
+    p.discards.push(discard);
+    state.drawnId = null;
+    state.lastDiscard = { tile: discard, from: seat };
+    replacement = false;
+    await emit({ type: 'discard', seat, tile: discard });
+
+    // Other players may claim the discard.
+    const others = [1, 2].map((d) => (seat + d) % PLAYERS);
+    const offers = others.map((s) => ({ seat: s, options: claimOptions(state, s, discard!, seat) }));
+    const answers = await Promise.all(
+      offers.map(async (o) => ({
+        ...o,
+        action: hasAnyClaim(o.options) ? await cfg.agents[o.seat].chooseClaim(state, o.seat, o.options) : ({ type: 'pass' } as ClaimAction),
+      })),
+    );
+
+    const winner = answers.find((a) => a.action.type === 'win' && a.options.canWin);
+    if (winner) {
+      const score = evaluateWin(state, winner.seat, discard, false, false)!;
+      p.discards.pop();
+      players[winner.seat].hand.push(discard);
+      state.drawnId = discard.id;
+      return finish(winner.seat, seat, score, discard.id);
+    }
+
+    const triple = answers.find(
+      (a) => (a.action.type === 'kong' && a.options.canKong) || (a.action.type === 'pong' && a.options.canPong),
+    );
+    const chow = answers.find((a) => a.action.type === 'chow' && a.options.chows.length > 0);
+    const claim = triple ?? chow;
+
+    if (!claim) {
+      seat = (seat + 1) % PLAYERS;
+      needDraw = true;
+      mayWin = true;
+      continue;
+    }
+
+    const c = players[claim.seat];
+    p.discards.pop();
+    state.lastDiscard = null;
+    const take = (ids: number[]) => {
+      const taken = c.hand.filter((t) => ids.includes(t.id));
+      c.hand = c.hand.filter((t) => !ids.includes(t.id));
+      return taken;
+    };
+
+    if (claim.action.type === 'chow') {
+      const wantedIds = claim.action.tileIds;
+      const valid = claim.options.chows.find((pair) => pair.every((t) => wantedIds.includes(t.id))) ?? claim.options.chows[0];
+      const tiles = sortTiles([...take(valid.map((t) => t.id)), discard]);
+      c.melds.push({ type: 'chow', tiles, concealed: false, from: seat, claimedId: discard.id });
+      await emit({ type: 'claim', seat: claim.seat, from: seat, call: 'chow' });
+    } else {
+      const isKong = claim.action.type === 'kong';
+      const ids = c.hand.filter((t) => t.kind === discard!.kind).slice(0, isKong ? 3 : 2).map((t) => t.id);
+      const tiles = [...take(ids), discard];
+      c.melds.push({ type: isKong ? 'kong' : 'pong', tiles, concealed: false, from: seat, claimedId: discard.id });
+      await emit({ type: 'claim', seat: claim.seat, from: seat, call: isKong ? 'kong' : 'pong' });
+      if (isKong) {
+        const next = wall.shift();
+        if (!next) return exhausted();
+        c.hand.push(next);
+        state.drawnId = next.id;
+        state.turn = claim.seat;
+        await emit({ type: 'draw', seat: claim.seat, replacement: true });
+        if (!(await settleBonus(claim.seat))) return exhausted();
+        seat = claim.seat;
+        needDraw = false;
+        replacement = true;
+        mayWin = true;
+        continue;
+      }
+    }
+
+    seat = claim.seat;
+    needDraw = false;
+    replacement = false;
+    mayWin = false;
+  }
+}
+
+/** Running totals for a match of several hands. */
+export interface MatchState {
+  scores: number[];
+  dealer: number;
+  /** 0 = East round, 1 = South, 2 = West. */
+  round: number;
+  /** How many times the deal has passed on inside this round. */
+  dealsPassed: number;
+  handNumber: number;
+  /** Hands the current dealer has kept the deal for. */
+  dealerStreak: number;
+  rounds: number;
+  finished: boolean;
+}
+
+export const START_POINTS = 2000;
+
+export function newMatch(rounds: number, firstDealer = 0): MatchState {
+  return { scores: [START_POINTS, START_POINTS, START_POINTS], dealer: firstDealer, round: 0, dealsPassed: 0, handNumber: 1, dealerStreak: 0, rounds, finished: false };
+}
+
+/** Applies a hand result: pays out, then keeps or passes the deal. */
+export function advanceMatch(match: MatchState, result: HandResult): void {
+  result.payments.forEach((p, s) => (match.scores[s] += p));
+  match.handNumber++;
+  const dealerKeeps = result.winner === null || result.winner === match.dealer;
+  // A dealer keeps the deal at most three hands in a row, so a round always ends.
+  if (dealerKeeps && match.dealerStreak < 2) {
+    match.dealerStreak++;
+    return;
+  }
+  match.dealerStreak = 0;
+  match.dealer = (match.dealer + 1) % PLAYERS;
+  match.dealsPassed++;
+  if (match.dealsPassed === PLAYERS) {
+    match.dealsPassed = 0;
+    match.round++;
+    if (match.round >= match.rounds) match.finished = true;
+  }
+}

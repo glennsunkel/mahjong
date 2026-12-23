@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0f3d2a" />
+    <meta name="description" content="Malaysian three-player mahjong against two computer opponents." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <title>Three-Player Mahjong</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="hud">
+        <div class="round-label"></div>
+        <div class="wall-chip" title="Tiles left in the wall">
+          <span class="wall-stack"><i></i><i></i><i></i></span>
+          <span class="wall-count">0</span>
+        </div>
+        <div class="hud-buttons">
+          <button class="icon-btn" id="btn-sound" aria-label="Sound on or off"></button>
+          <button class="icon-btn" id="btn-menu" aria-label="Menu"></button>
+        </div>
+      </header>
+      <main id="table">
+        <div class="lamp"></div>
+        <div class="plate-layer"></div>
+        <div class="tile-layer"></div>
+        <div class="banner-layer"></div>
+        <div class="tip"></div>
+        <div class="actions"></div>
+      </main>
+    </div>
+    <div id="overlay" class="overlay"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
