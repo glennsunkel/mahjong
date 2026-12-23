@@ -61,6 +61,11 @@ export interface ClaimOptions {
 export interface Agent {
   chooseTurn(state: HandState, seat: number, options: TurnOptions): Promise<TurnAction> | TurnAction;
   chooseClaim(state: HandState, seat: number, options: ClaimOptions): Promise<ClaimAction> | ClaimAction;
+  /**
+   * When true, this player is asked about a discard only after the others have answered,
+   * and is offered only the claims that would actually succeed.
+   */
+  decidesLast?: boolean;
 }
 
 export type GameEvent =
@@ -316,12 +321,28 @@ export async function playHand(cfg: HandConfig): Promise<{ state: HandState; res
     // Other players may claim the discard.
     const others = [1, 2].map((d) => (seat + d) % PLAYERS);
     const offers = others.map((s) => ({ seat: s, options: claimOptions(state, s, discard!, seat) }));
-    const answers = await Promise.all(
-      offers.map(async (o) => ({
-        ...o,
-        action: hasAnyClaim(o.options) ? await cfg.agents[o.seat].chooseClaim(state, o.seat, o.options) : ({ type: 'pass' } as ClaimAction),
-      })),
-    );
+    // Win beats pong and kong, which beat chow. Between two wins, the player next in turn order has it.
+    const rank = (a: ClaimAction) => (a.type === 'win' ? 3 : a.type === 'pong' || a.type === 'kong' ? 2 : a.type === 'chow' ? 1 : 0);
+    type Answer = (typeof offers)[number] & { action: ClaimAction };
+    const answers: Answer[] = [];
+    const ask = async (o: (typeof offers)[number], options: ClaimOptions) => {
+      const action: ClaimAction = hasAnyClaim(options) ? await cfg.agents[o.seat].chooseClaim(state, o.seat, options) : { type: 'pass' };
+      answers.push({ ...o, options, action });
+    };
+    for (const o of offers.filter((x) => !cfg.agents[x.seat].decidesLast)) await ask(o, o.options);
+    for (const o of offers.filter((x) => cfg.agents[x.seat].decidesLast)) {
+      // Offer only what the answers so far cannot overrule.
+      const best = Math.max(0, ...answers.map((a) => rank(a.action)));
+      const earlierWin = answers.some((a) => a.action.type === 'win' && others.indexOf(a.seat) < others.indexOf(o.seat));
+      await ask(o, {
+        ...o.options,
+        canWin: o.options.canWin && !earlierWin,
+        canPong: o.options.canPong && best < 2,
+        canKong: o.options.canKong && best < 2,
+        chows: best < 2 ? o.options.chows : [],
+      });
+    }
+    answers.sort((a, b) => others.indexOf(a.seat) - others.indexOf(b.seat));
 
     const winner = answers.find((a) => a.action.type === 'win' && a.options.canWin);
     if (winner) {

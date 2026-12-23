@@ -391,6 +391,8 @@ function makeAgents(id: number): Agent[] {
     if (id !== runId) throw new Abandoned();
   };
   const human: Agent = {
+    // The computer players answer a discard first, so a claim shown here is never taken away afterwards.
+    decidesLast: true,
     async chooseTurn(state, _seat, options) {
       guard();
       const action = await table.promptTurn(state, options);

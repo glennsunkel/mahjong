@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decompose, isComplete, shanten } from '../src/engine/hand';
 import { scoreHand, basePoints } from '../src/engine/scoring';
-import { advanceMatch, newMatch, playHand, type HandResult } from '../src/engine/game';
+import { advanceMatch, newMatch, playHand, type Agent, type HandResult } from '../src/engine/game';
 import { createBot, type Skill } from '../src/engine/bot';
 import { EAST, GREEN, NORTH, RED, SOUTH, TOTAL_TILES, WHITE, buildTiles, seededRng } from '../src/engine/tiles';
 
@@ -137,4 +137,43 @@ describe('full hands between computer players', () => {
     }
     expect(wins).toBeGreaterThan(60);
   });
+});
+
+describe('claims offered to a player who decides last', () => {
+  it('never offers a claim that another player then overrules', async () => {
+    const rng = seededRng(11);
+    let accepted = 0;
+    let overruled = 0;
+    for (let n = 0; n < 200; n++) {
+      const bots = (['novice', 'skilled', 'master'] as Skill[]).map((s) => createBot(s, rng));
+      let pending = false;
+      const person: Agent = {
+        decidesLast: true,
+        chooseTurn: (state, seat, options) => bots[0].chooseTurn(state, seat, options),
+        chooseClaim: async (state, seat, options) => {
+          const action = await bots[0].chooseClaim(state, seat, options);
+          if (action.type !== 'pass') {
+            pending = true;
+            accepted++;
+          }
+          return action;
+        },
+      };
+      await playHand({
+        dealer: n % 3,
+        roundWind: EAST,
+        minTai: 3,
+        rng,
+        agents: [person, bots[1], bots[2]],
+        emit: (event) => {
+          // The first event after an accepted claim must be that claim or that win.
+          const honoured = (event.type === 'claim' && event.seat === 0) || (event.type === 'win' && event.result.winner === 0);
+          if (pending && !honoured) overruled++;
+          pending = false;
+        },
+      });
+    }
+    expect(accepted).toBeGreaterThan(50);
+    expect(overruled).toBe(0);
+  }, 20000);
 });
