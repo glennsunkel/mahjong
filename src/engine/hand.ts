@@ -1,4 +1,4 @@
-import { NORMAL_KINDS } from './tiles';
+import { JOKER, NORMAL_KINDS } from './tiles';
 
 export type SetType = 'chow' | 'pong' | 'kong' | 'pair';
 
@@ -8,7 +8,11 @@ export interface HandSet {
   kind: number;
   jokers: number;
   concealed: boolean;
+  /** The tiles in the set, in order. A joker is listed as a joker, in the place it stands in. */
+  tiles: number[];
 }
+
+const fill = (kind: number, real: number, jokers: number): number[] => [...new Array<number>(real).fill(kind), ...new Array<number>(jokers).fill(JOKER)];
 
 /**
  * Walks every way to split the concealed tiles into `setsNeeded` sets and one pair,
@@ -28,8 +32,8 @@ function walk(
   if (i === NORMAL_KINDS) {
     if (jokers !== setsNeeded * 3 + (pairNeeded ? 2 : 0)) return false;
     const tail: HandSet[] = [];
-    for (let s = 0; s < setsNeeded; s++) tail.push({ type: 'pong', kind: -1, jokers: 3, concealed: true });
-    if (pairNeeded) tail.push({ type: 'pair', kind: -1, jokers: 2, concealed: true });
+    for (let s = 0; s < setsNeeded; s++) tail.push({ type: 'pong', kind: -1, jokers: 3, concealed: true, tiles: fill(0, 0, 3) });
+    if (pairNeeded) tail.push({ type: 'pair', kind: -1, jokers: 2, concealed: true, tiles: fill(0, 0, 2) });
     return visit([...acc, ...tail]);
   }
 
@@ -42,7 +46,7 @@ function walk(
       const j = 2 - real;
       if (c < real || jokers < j) continue;
       counts[i] -= real;
-      acc.push({ type: 'pair', kind: i, jokers: j, concealed: true });
+      acc.push({ type: 'pair', kind: i, jokers: j, concealed: true, tiles: fill(i, real, j) });
       const stop = walk(counts, jokers - j, setsNeeded, false, acc, visit);
       acc.pop();
       counts[i] += real;
@@ -55,7 +59,7 @@ function walk(
       const j = 3 - real;
       if (c < real || jokers < j) continue;
       counts[i] -= real;
-      acc.push({ type: 'pong', kind: i, jokers: j, concealed: true });
+      acc.push({ type: 'pong', kind: i, jokers: j, concealed: true, tiles: fill(i, real, j) });
       const stop = walk(counts, jokers - j, setsNeeded - 1, pairNeeded, acc, visit);
       acc.pop();
       counts[i] += real;
@@ -81,7 +85,8 @@ function walk(
           if (!ok || j > jokers || j === 3) continue;
           counts[i]--;
           for (let a = 0; a < above.length; a++) if (mask & (1 << a)) counts[above[a]]--;
-          acc.push({ type: 'chow', kind: start, jokers: j, concealed: true });
+          const tiles = [start, start + 1, start + 2].map((p) => (p === i || (p > i && mask & (1 << above.indexOf(p))) ? p : JOKER));
+          acc.push({ type: 'chow', kind: start, jokers: j, concealed: true, tiles });
           const stop = walk(counts, jokers - j, setsNeeded - 1, pairNeeded, acc, visit);
           acc.pop();
           counts[i]++;

@@ -1,6 +1,7 @@
 import { shanten } from './hand';
 import { fixedTaiItems } from './scoring';
 import {
+  meldKind,
   PLAYERS,
   seatWindOf,
   type Agent,
@@ -58,13 +59,13 @@ function taiOutlook(state: HandState, seat: number): { sure: number; concealed: 
   let sure = fixedTaiItems({ bonus: p.bonus.map((t) => t.kind) }).reduce((s, it) => s + it.tai, 0);
   for (const m of p.melds) {
     if (m.type === 'chow') continue;
-    sure += scoringHonour(state, seat, m.tiles[0].kind);
+    sure += scoringHonour(state, seat, meldKind(m));
     if (m.type === 'kong') sure += m.concealed ? 2 : 1;
   }
   return {
     sure,
     concealed: p.melds.every((m) => m.concealed),
-    jokerFree: !p.hand.some((t) => t.kind === JOKER),
+    jokerFree: !p.hand.some((t) => t.kind === JOKER) && !p.melds.some((m) => m.tiles.some((t) => t.kind === JOKER)),
   };
 }
 
@@ -156,8 +157,13 @@ function pickDiscard(state: HandState, seat: number, skill: Skill, rng: Rng): Ti
 /** Shanten after claiming: the two or three hand tiles leave, one set fewer is needed, then the best discard. */
 function shantenAfterClaim(state: HandState, seat: number, removeKinds: number[]): number {
   const p = state.players[seat];
-  const { counts, jokers } = countKinds(p.hand);
-  for (const k of removeKinds) counts[k]--;
+  const counted = countKinds(p.hand);
+  const counts = counted.counts;
+  let jokers = counted.jokers;
+  for (const k of removeKinds) {
+    if (k === JOKER) jokers--;
+    else counts[k]--;
+  }
   const setsNeeded = 4 - p.melds.length - 1;
   let best = 99;
   for (let k = 0; k < NORMAL_KINDS; k++) {
@@ -180,7 +186,7 @@ export function createBot(skill: Skill, rng: Rng): Agent {
         const before = shanten(counts, jokers, setsNeeded);
         for (const k of options.kongs) {
           if (skill === 'novice') return { type: 'kong', kind: k };
-          const added = p.melds.some((m) => m.type === 'pong' && m.tiles[0].kind === k);
+          const added = p.melds.some((m) => m.type === 'pong' && meldKind(m) === k);
           if (added) {
             counts[k]--;
             const after = shanten(counts, jokers, setsNeeded);
@@ -224,13 +230,14 @@ export function createBot(skill: Skill, rng: Rng): Agent {
       const taiAllows = taiAfterOpening + slack >= state.minTai;
 
       if (options.canKong && taiAllows) {
-        counts[kind] -= 3;
-        const after = shanten(counts, jokers, setsNeeded - 1);
-        counts[kind] += 3;
+        const real = options.kongTiles.filter((t) => t.kind !== JOKER).length;
+        counts[kind] -= real;
+        const after = shanten(counts, jokers - (3 - real), setsNeeded - 1);
+        counts[kind] += real;
         if (after <= before) return { type: 'kong' };
       }
       if (options.canPong && taiAllows) {
-        const after = shantenAfterClaim(state, seat, [kind, kind]);
+        const after = shantenAfterClaim(state, seat, options.pongTiles.map((t) => t.kind));
         if ((after < before || (worth > 0 && after <= before))) return { type: 'pong' };
       }
       if (options.chows.length > 0 && taiAllows) {

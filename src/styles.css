@@ -330,6 +330,7 @@ button {
 }
 
 .tile.hint .tile-face::after,
+.tile.pick .tile-face::after,
 .tile.last .tile-face::after,
 .tile.win-tile .tile-face::after {
   content: '';
@@ -342,6 +343,16 @@ button {
 .tile.hint .tile-face::after {
   box-shadow: 0 0 0 3px #66d9ff, 0 0 18px 4px rgba(102, 217, 255, 0.7);
   animation: pulse 0.9s ease-in-out infinite alternate;
+}
+
+.tile.own.pick {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.tile.pick .tile-face::after {
+  box-shadow: 0 0 0 4px #ffd257, 0 0 26px 8px rgba(255, 210, 87, 0.85);
+  animation: take-glow 0.8s ease-in-out infinite alternate;
 }
 
 .tile.last .tile-face::after {
@@ -397,7 +408,22 @@ button {
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.28));
   box-shadow: inset 0 0 0 1px rgba(241, 220, 156, 0.22), 0 2px 6px rgba(0, 0, 0, 0.3);
   transition: box-shadow 0.3s, background 0.3s;
-  overflow: hidden;
+}
+
+.plate-dealer {
+  position: absolute;
+  top: -0.62em;
+  right: 1em;
+  padding: 0.12em 0.6em 0.08em;
+  border-radius: 999px;
+  font-size: 0.66em;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #3a2605;
+  background: linear-gradient(180deg, #ffe08a, #e0a93a);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
 }
 
 .plate.active {
@@ -598,6 +624,7 @@ button {
   left: 50%;
   top: 8px;
   transform: translate(-50%, -6px);
+  width: max-content;
   max-width: calc(100% - 24px);
   padding: 5px 14px;
   border-radius: 999px;
@@ -858,6 +885,17 @@ input[type='range'] {
 .result-hand .group { display: inline-flex; flex-wrap: wrap; gap: 4px 2px; min-width: 0; }
 .result-hand .mini-tile { width: 30px; height: 40px; }
 .result-hand .bonus .mini-tile { width: 22px; height: 29.3px; }
+.result-hand.sets { gap: 10px 14px; }
+.result-hand .set { display: inline-flex; flex-direction: column; align-items: center; gap: 5px; }
+.result-hand .set small { font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: #f3e6bf; opacity: 0.85; }
+.tai-list.detailed li { display: grid; grid-template-columns: minmax(84px, auto) 1fr auto; gap: 10px; align-items: center; }
+.tai-list.detailed li.total { grid-template-columns: 1fr auto; }
+.tai-list.detailed li > span:nth-child(2) { text-align: left; }
+.tai-tiles { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.tai-tiles .mini-tile { width: 19px; height: 25.3px; }
+.tai-tiles em { font-style: normal; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.6; }
+.tai-note { margin-top: 6px; font-size: 12.5px; }
+.tai-sum { font-size: 0.68em; opacity: 0.75; white-space: nowrap; }
 
 .pay {
   display: grid;

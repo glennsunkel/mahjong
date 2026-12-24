@@ -54,6 +54,10 @@ export interface ClaimOptions {
   canWin: boolean;
   canPong: boolean;
   canKong: boolean;
+  /** The two hand tiles a pong would use. A joker is used only when a matching tile is missing. Empty when no pong is possible. */
+  pongTiles: Tile[];
+  /** The three hand tiles a kong would use. Empty when no kong is possible. */
+  kongTiles: Tile[];
   /** Each entry is the two hand tiles that complete a chow with the discard. */
   chows: [Tile, Tile][];
 }
@@ -61,6 +65,10 @@ export interface ClaimOptions {
 export interface Agent {
   chooseTurn(state: HandState, seat: number, options: TurnOptions): Promise<TurnAction> | TurnAction;
   chooseClaim(state: HandState, seat: number, options: ClaimOptions): Promise<ClaimAction> | ClaimAction;
+  /**
+   * Picks which bonus tile in the hand to put out next. When absent, bonus tiles go out by themselves.
+   */
+  chooseBonus?(state: HandState, seat: number, tiles: Tile[]): Promise<number> | number;
   /**
    * When true, this player is asked about a discard only after the others have answered,
    * and is offered only the claims that would actually succeed.
@@ -93,9 +101,14 @@ export type EventSink = (event: GameEvent, state: HandState) => Promise<void> | 
 export const seatWindOf = (state: Pick<HandState, 'dealer'>, seat: number) =>
   EAST + ((seat - state.dealer + PLAYERS) % PLAYERS);
 
+/** The tile a set on the table is made of: the lowest tile that is not a joker. */
+export function meldKind(m: TableMeld): number {
+  return Math.min(...m.tiles.filter((t) => t.kind !== JOKER).map((t) => t.kind));
+}
+
 export function meldToSet(m: TableMeld): HandSet {
-  const kinds = m.tiles.map((t) => t.kind).sort((a, b) => a - b);
-  return { type: m.type, kind: kinds[0], jokers: 0, concealed: m.concealed };
+  const tiles = m.tiles.map((t) => t.kind);
+  return { type: m.type, kind: meldKind(m), jokers: tiles.filter((k) => k === JOKER).length, concealed: m.concealed, tiles };
 }
 
 /** Scores the seat's hand as a win. `extra` is a discard being claimed for the win. */
@@ -129,19 +142,30 @@ export function kongOptions(p: PlayerState): number[] {
   const kinds: number[] = [];
   counts.forEach((c, k) => {
     if (c === 4) kinds.push(k);
-    else if (c >= 1 && p.melds.some((m) => m.type === 'pong' && m.tiles[0].kind === k)) kinds.push(k);
+    else if (c >= 1 && p.melds.some((m) => m.type === 'pong' && meldKind(m) === k)) kinds.push(k);
   });
   return kinds;
 }
 
 export function chowOptions(hand: Tile[], discard: Tile): [Tile, Tile][] {
   if (!isDot(discard.kind)) return [];
-  const find = (k: number) => (k >= 0 && k <= 8 ? hand.find((t) => t.kind === k) : undefined);
+  const find = (k: number) => hand.find((t) => t.kind === k);
+  const joker = hand.find((t) => t.kind === JOKER);
   const out: [Tile, Tile][] = [];
+  const seen = new Set<string>();
   for (const [a, b] of [[-2, -1], [-1, 1], [1, 2]]) {
-    const x = find(discard.kind + a);
-    const y = find(discard.kind + b);
-    if (x && y) out.push([x, y]);
+    const ka = discard.kind + a;
+    const kb = discard.kind + b;
+    if (ka < 0 || kb > 8) continue;
+    // A joker fills one missing tile. At least one of the two hand tiles must be a real tile.
+    const x = find(ka);
+    const y = find(kb);
+    const pair: [Tile, Tile] | null = x && y ? [x, y] : x && joker ? [x, joker] : y && joker ? [joker, y] : null;
+    if (!pair) continue;
+    const key = pair.map((t) => t.id).sort((m, n) => m - n).join(',');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(pair);
   }
   return out;
 }
@@ -149,15 +173,22 @@ export function chowOptions(hand: Tile[], discard: Tile): [Tile, Tile][] {
 export function claimOptions(state: HandState, seat: number, tile: Tile, from: number): ClaimOptions {
   const p = state.players[seat];
   const claimable = tile.kind !== JOKER && !isBonus(tile.kind);
-  const same = p.hand.filter((t) => t.kind === tile.kind).length;
-  const score = claimable ? evaluateWin(state, seat, tile, false, false) : null;
   const wallLeft = state.wall.length > 0;
+  const same = p.hand.filter((t) => t.kind === tile.kind);
+  const jokers = p.hand.filter((t) => t.kind === JOKER);
+  // A joker can stand in for a missing tile, but at least one matching tile must come from the hand.
+  const pick = (n: number) => (claimable && same.length >= 1 && same.length + jokers.length >= n ? [...same, ...jokers].slice(0, n) : []);
+  const pongTiles = pick(2);
+  const kongTiles = wallLeft ? pick(3) : [];
+  const score = claimable ? evaluateWin(state, seat, tile, false, false) : null;
   return {
     tile,
     from,
     canWin: !!score && score.tai >= state.minTai,
-    canPong: claimable && same >= 2,
-    canKong: claimable && same >= 3 && wallLeft,
+    canPong: pongTiles.length > 0,
+    canKong: kongTiles.length > 0,
+    pongTiles,
+    kongTiles,
     chows: claimable && seat === (from + 1) % PLAYERS ? chowOptions(p.hand, tile) : [],
   };
 }
@@ -212,17 +243,28 @@ export async function playHand(cfg: HandConfig): Promise<{ state: HandState; res
   const settleBonus = async (seat: number): Promise<boolean> => {
     const p = players[seat];
     for (;;) {
-      const idx = p.hand.findIndex((t) => isBonus(t.kind));
-      if (idx < 0) return true;
-      const [tile] = p.hand.splice(idx, 1);
-      p.bonus.push(tile);
-      if (state.drawnId === tile.id) state.drawnId = null;
-      await emit({ type: 'bonus', seat, tile });
-      const next = wall.shift();
-      if (!next) return false;
-      p.hand.push(next);
-      state.drawnId = next.id;
-      await emit({ type: 'draw', seat, replacement: true });
+      // Every bonus tile in the hand goes out first. Then the same number of new tiles is drawn.
+      let shown = 0;
+      for (;;) {
+        const waiting = p.hand.filter((t) => isBonus(t.kind));
+        if (waiting.length === 0) break;
+        const agent = cfg.agents[seat];
+        const wanted = agent.chooseBonus ? await agent.chooseBonus(state, seat, waiting) : waiting[0].id;
+        const tile = waiting.find((t) => t.id === wanted) ?? waiting[0];
+        p.hand.splice(p.hand.indexOf(tile), 1);
+        p.bonus.push(tile);
+        if (state.drawnId === tile.id) state.drawnId = null;
+        shown++;
+        await emit({ type: 'bonus', seat, tile });
+      }
+      if (shown === 0) return true;
+      for (let n = 0; n < shown; n++) {
+        const next = wall.shift();
+        if (!next) return false;
+        p.hand.push(next);
+        state.drawnId = next.id;
+        await emit({ type: 'draw', seat, replacement: true });
+      }
     }
   };
 
@@ -281,7 +323,7 @@ export async function playHand(cfg: HandConfig): Promise<{ state: HandState; res
 
       if (action.type === 'kong' && options.kongs.includes(action.kind)) {
         const k = action.kind;
-        const added = p.melds.find((m) => m.type === 'pong' && m.tiles[0].kind === k);
+        const added = p.melds.find((m) => m.type === 'pong' && meldKind(m) === k);
         if (added) {
           const idx = p.hand.findIndex((t) => t.kind === k);
           added.tiles.push(...p.hand.splice(idx, 1));
@@ -339,6 +381,8 @@ export async function playHand(cfg: HandConfig): Promise<{ state: HandState; res
         canWin: o.options.canWin && !earlierWin,
         canPong: o.options.canPong && best < 2,
         canKong: o.options.canKong && best < 2,
+        pongTiles: best < 2 ? o.options.pongTiles : [],
+        kongTiles: best < 2 ? o.options.kongTiles : [],
         chows: best < 2 ? o.options.chows : [],
       });
     }
@@ -383,7 +427,7 @@ export async function playHand(cfg: HandConfig): Promise<{ state: HandState; res
       await emit({ type: 'claim', seat: claim.seat, from: seat, call: 'chow' });
     } else {
       const isKong = claim.action.type === 'kong';
-      const ids = c.hand.filter((t) => t.kind === discard!.kind).slice(0, isKong ? 3 : 2).map((t) => t.id);
+      const ids = (isKong ? claim.options.kongTiles : claim.options.pongTiles).map((t) => t.id);
       const tiles = [...take(ids), discard];
       c.melds.push({ type: isKong ? 'kong' : 'pong', tiles, concealed: false, from: seat, claimedId: discard.id });
       await emit({ type: 'claim', seat: claim.seat, from: seat, call: isKong ? 'kong' : 'pong' });

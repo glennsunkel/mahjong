@@ -14,6 +14,8 @@ const run = async (manualDraw, viewport) => {
   let hintWhileWaiting = false;
   let takenAfterTap = false;
   for (let step = 0; step < 300; step++) {
+    const pick = await page.$('.tile.pick');
+    if (pick) await pick.click({ force: true });
     const take = await page.$('.tile.take');
     if (take) {
       // The tile must stay on the wall for as long as it is not tapped.
@@ -35,6 +37,8 @@ const run = async (manualDraw, viewport) => {
   // Keep taking tiles until the game offers a discard or a claim.
   let turnOffered = false;
   for (let step = 0; step < 150 && !turnOffered; step++) {
+    const pick = await page.$('.tile.pick');
+    if (pick) await pick.click({ force: true });
     const take = await page.$('.tile.take');
     if (take) await take.click({ force: true });
     turnOffered = !!(await page.$('.actions.show .act'));

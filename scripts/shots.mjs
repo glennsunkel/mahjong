@@ -20,6 +20,9 @@ for (const [name, w, h] of [['desktop', 1366, 768], ['phone', 390, 844]]) {
   let shots = 0;
   for (let step = 0; step < 400; step++) {
     if (await page.$('[data-act="next"]')) break;
+    // Our bonus tiles wait in the hand until they are tapped.
+    const pick = await page.$('.tile.pick');
+    if (pick) await pick.click({ force: true });
     // Our tile waits on the wall until it is tapped.
     const take = await page.$('.tile.take');
     if (take) await take.click({ force: true });

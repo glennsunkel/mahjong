@@ -7,6 +7,9 @@ await page.evaluate(() => localStorage.setItem('mahjong3.settings', JSON.stringi
 await page.reload();
 await page.click('[data-act="new"]');
 for (let step = 0; step < 600 && !(await page.$('[data-act="peek"]')); step++) {
+  // Our bonus tiles wait in the hand until they are tapped.
+  const pick = await page.$('.tile.pick');
+  if (pick) await pick.click({ force: true });
   // Our tile waits on the wall until it is tapped.
   const take = await page.$('.tile.take');
   if (take) await take.click({ force: true });

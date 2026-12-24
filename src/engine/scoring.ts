@@ -6,6 +6,8 @@ export const LIMIT_TAI = 10;
 export interface TaiItem {
   name: string;
   tai: number;
+  /** The tiles that earned this tai. Absent when the whole hand earned it. */
+  tiles?: number[];
 }
 
 export interface ScoreInput {
@@ -35,11 +37,11 @@ export interface ScoreResult {
 export function fixedTaiItems(input: Pick<ScoreInput, 'bonus'>): TaiItem[] {
   const items: TaiItem[] = [];
   const bonus = input.bonus.filter(isBonus);
-  if (bonus.length > 0) items.push({ name: `Bonus tiles × ${bonus.length}`, tai: bonus.length });
+  if (bonus.length > 0) items.push({ name: `Bonus tiles × ${bonus.length}`, tai: bonus.length, tiles: bonus.slice().sort((a, b) => a - b) });
   const perGroup = [0, 0, 0, 0];
   for (const k of bonus) perGroup[bonusGroup(k)]++;
   perGroup.forEach((n, g) => {
-    if (n === 4) items.push({ name: `Complete ${bonusGroupName(g)} group`, tai: 1 });
+    if (n === 4) items.push({ name: `Complete ${bonusGroupName(g)} group`, tai: 1, tiles: bonus.filter((k) => bonusGroup(k) === g).sort((a, b) => a - b) });
   });
   return items;
 }
@@ -54,22 +56,24 @@ function scoreSplit(input: ScoreInput, concealedSets: HandSet[]): { rawTai: numb
   const isTriple = (s: HandSet) => s.type === 'pong' || s.type === 'kong';
   const dragonTriples = groups.filter((s) => isTriple(s) && isDragon(s.kind));
 
-  if (input.jokers === 4) return limit('Four jokers');
+  // Jokers in sets on the table count as well as jokers in the hand.
+  const jokers = input.jokers + input.exposed.reduce((n, s) => n + s.jokers, 0);
+  if (jokers === 4) return limit('Four jokers');
   if (dragonTriples.length === 3) return limit('Big three dragons');
   if (sets.every((s) => s.kind === -1 || isHonour(s.kind))) return limit('All honours');
 
   for (const s of groups) {
     if (!isTriple(s)) continue;
-    if (isDragon(s.kind)) items.push({ name: `${kindName(s.kind)} set`, tai: 1 });
-    if (s.kind === input.seatWind) items.push({ name: `Seat wind (${kindName(s.kind)})`, tai: 1 });
-    if (s.kind === input.roundWind) items.push({ name: `Round wind (${kindName(s.kind)})`, tai: 1 });
-    if (s.kind === NORTH) items.push({ name: 'North set', tai: 1 });
-    if (s.type === 'kong') items.push(s.concealed ? { name: 'Concealed kong', tai: 2 } : { name: 'Exposed kong', tai: 1 });
+    if (isDragon(s.kind)) items.push({ name: `${kindName(s.kind)} set`, tai: 1, tiles: s.tiles });
+    if (s.kind === input.seatWind) items.push({ name: `Seat wind (${kindName(s.kind)})`, tai: 1, tiles: s.tiles });
+    if (s.kind === input.roundWind) items.push({ name: `Round wind (${kindName(s.kind)})`, tai: 1, tiles: s.tiles });
+    if (s.kind === NORTH) items.push({ name: 'North set', tai: 1, tiles: s.tiles });
+    if (s.type === 'kong') items.push(s.concealed ? { name: 'Concealed kong', tai: 2, tiles: s.tiles } : { name: 'Exposed kong', tai: 1, tiles: s.tiles });
   }
 
   if (input.selfDraw) items.push({ name: 'Self-drawn win', tai: 1 });
   if (input.exposed.every((s) => s.concealed)) items.push({ name: 'Concealed hand', tai: 1 });
-  if (input.jokers === 0) items.push({ name: 'No joker', tai: 1 });
+  if (jokers === 0) items.push({ name: 'No joker', tai: 1 });
   if (input.replacement) items.push({ name: 'Win on a replacement tile', tai: 1 });
 
   if (groups.every((s) => s.type === 'chow')) items.push({ name: 'All chows', tai: 1 });

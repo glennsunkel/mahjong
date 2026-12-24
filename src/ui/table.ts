@@ -1,7 +1,7 @@
 import type { ClaimAction, ClaimOptions, GameEvent, HandState, MatchState, TurnAction, TurnOptions } from '../engine/game';
 import { PLAYERS, seatWindOf } from '../engine/game';
 import { suggestDiscard } from '../engine/bot';
-import { EAST, buildTiles, kindName, sortTiles, type Tile } from '../engine/tiles';
+import { EAST, JOKER, buildTiles, kindName, sortTiles, type Tile } from '../engine/tiles';
 import { Sound, type CallName } from './audio';
 import { WIND_GLYPHS, faceSvg, glyphSvg, miniTile } from './tileArt';
 
@@ -79,6 +79,8 @@ export class TableView {
   private claimTileId: number | null = null;
   /** The player's next tile, still on the wall until they tap it. */
   private takePrompt: { id: number; resolve: () => void } | null = null;
+  /** Bonus tiles in the player's hand that wait for a tap to be put out. */
+  private bonusPrompt: { ids: number[]; resolve: (id: number) => void } | null = null;
   private turnPrompt: { options: TurnOptions; resolve: (a: TurnAction) => void } | null = null;
   private bannerPos: { x: number; y: number }[] = [];
   /** Each tile's place in the wall as it was built, before any tile was taken. */
@@ -138,6 +140,7 @@ export class TableView {
     this.hintId = null;
     this.winTileId = null;
     this.takePrompt = null;
+    this.bonusPrompt = null;
     this.root.classList.remove('await-draw');
     this.claimTileId = null;
     this.turnPrompt = null;
@@ -278,7 +281,8 @@ export class TableView {
     const ww = landscape ? Math.min(M / 17, 30) : Math.min((W - 28) / 21, 26);
     const lift = ww * 0.24;
     const wallT = ww * RATIO + lift;
-    const yTop = landscape ? 0 : wallT + 12;
+    // On a wide screen the top strip is kept free for the line of advice.
+    const yTop = landscape ? 34 : wallT + 12;
     const yBot = M - wallT - 10;
     const Mz = yBot - yTop;
     const midY = yTop + Mz / 2;
@@ -289,8 +293,8 @@ export class TableView {
     const col2 = col1 + (v * RATIO) / 2 + 5 + (sv * RATIO) / 2;
     const wallCol = col2 + (sv * RATIO) / 2 + 9 + (ww * RATIO) / 2;
     const sideW = landscape ? wallCol + (ww * RATIO) / 2 + 12 : col2 + (sv * RATIO) / 2 + 10;
-    const cx0 = sideW;
-    const cx1 = W - sideW;
+    let cx0 = sideW;
+    let cx1 = W - sideW;
     const cw = cx1 - cx0;
 
     const dA = Math.min(cw / 13.4, Mz / 12.4);
@@ -298,6 +302,13 @@ export class TableView {
     const wide = dA >= dB;
     const d = Math.min(Math.max(dA, dB), 50);
     const zoneH = 5.75 * d;
+    // On a wide table the play area keeps to the middle, and the side walls stand right beside it.
+    const contentW = (wide ? 17 : 9.2) * d;
+    if (landscape && contentW < cw) {
+      cx0 = W / 2 - contentW / 2;
+      cx1 = W / 2 + contentW / 2;
+    }
+    const wallX = landscape ? Math.max(wallCol, cx0 - 14 - (ww * RATIO) / 2) : wallCol;
     const zones: Zone[] = [];
     if (wide) {
       const gap = Math.max(0, (Mz - 2 * zoneH) / 3);
@@ -313,7 +324,7 @@ export class TableView {
     }
 
     this.actions.style.bottom = `${H - yBot + 8}px`;
-    this.tip.style.top = `${yTop + 6}px`;
+    this.tip.style.top = `${landscape ? 5 : yTop + 6}px`;
     this.bannerPos = [
       { x: W / 2, y: yBot - u * 1.3 },
       { x: cx1 - d * 2.2, y: midY },
@@ -330,11 +341,11 @@ export class TableView {
       let y: number;
       let rot = 0;
       if (landscape && seg === 0) {
-        x = wallCol;
+        x = wallX;
         y = midY + c * ww;
         rot = 90;
       } else if (landscape && seg === 2) {
-        x = W - wallCol;
+        x = W - wallX;
         y = midY - c * ww;
         rot = -90;
       } else if (!landscape && seg === 0) {
@@ -433,6 +444,7 @@ export class TableView {
           if (this.turnPrompt) cls.push('playable');
           if (this.selectedId === t.id) cls.push('selected');
           if (this.hintId === t.id) cls.push('hint');
+          if (this.bonusPrompt?.ids.includes(t.id)) cls.push('pick');
           if (this.reveal && this.winTileId === t.id) cls.push('win-tile');
           out.set(t.id, { x, y: handY, w: u, rot: 0, down: this.dealShown !== null, z: 200 + i, cls: cls.join(' '), wave: drawn && t === drawn ? 0 : i });
           x += u;
@@ -566,7 +578,8 @@ export class TableView {
       const html =
         `<span class="plate-wind${dealer ? ' dealer' : ''}">${glyphSvg(WIND_GLYPHS[wind - EAST], 'currentColor')}</span>` +
         `<span class="plate-text"><span class="plate-name">${this.players[seat]?.name ?? ''}</span>` +
-        `<span class="plate-score${score < 0 ? ' owing' : ''}">${this.formatMoney(score)}</span></span>`;
+        `<span class="plate-score${score < 0 ? ' owing' : ''}">${this.formatMoney(score)}</span></span>` +
+        (dealer ? `<span class="plate-dealer">Dealer</span>` : '');
       if (plate.dataset.html !== html) {
         plate.innerHTML = html;
         plate.dataset.html = html;
@@ -727,7 +740,7 @@ export class TableView {
     return new Promise<void>((resolve) => {
       this.takePrompt = { id, resolve };
       this.root.classList.add('await-draw');
-      this.showActions([], 'Your turn — tap the glowing tile on the wall to take it');
+      this.showActions([], 'Your turn — tap the glowing tile on the wall');
       this.render();
     });
   }
@@ -745,6 +758,15 @@ export class TableView {
       take.resolve();
       return;
     }
+    const bonus = this.bonusPrompt;
+    if (bonus) {
+      if (!bonus.ids.includes(id)) return;
+      this.sound.unlock();
+      this.bonusPrompt = null;
+      this.hideActions();
+      bonus.resolve(id);
+      return;
+    }
     const prompt = this.turnPrompt;
     if (!prompt || !state) return;
     if (!state.players[0].hand.some((t) => t.id === id)) return;
@@ -758,6 +780,17 @@ export class TableView {
     this.selectedId = id;
     this.sound.select();
     this.render();
+  }
+
+  /** Makes the bonus tiles in the player's hand glow and waits for a tap on one of them. */
+  promptBonus(state: HandState, tiles: Tile[]): Promise<number> {
+    this.state = state;
+    return new Promise<number>((resolve) => {
+      this.bonusPrompt = { ids: tiles.map((t) => t.id), resolve };
+      const many = tiles.length > 1;
+      this.showActions([], many ? 'Tap each glowing bonus tile to put it out' : 'Tap the glowing bonus tile to put it out');
+      this.render();
+    });
   }
 
   promptTurn(state: HandState, options: TurnOptions): Promise<TurnAction> {
@@ -786,7 +819,7 @@ export class TableView {
           this.render();
         },
       });
-      this.showActions(buttons, 'Your turn — tap a tile to lift it, tap it again to discard');
+      this.showActions(buttons, 'Your turn — tap a tile to lift it, tap again to discard');
       this.render();
     });
   }
@@ -802,10 +835,23 @@ export class TableView {
       };
       const buttons: { html: string; cls: string; onClick: () => void }[] = [];
       if (options.canWin) buttons.push({ html: this.callButton('胡', 'Win'), cls: 'act-win', onClick: () => done({ type: 'win' }) });
-      if (options.canKong) buttons.push({ html: this.callButton('槓', 'Kong'), cls: 'act-call', onClick: () => done({ type: 'kong' }) });
-      if (options.canPong) buttons.push({ html: this.callButton('碰', 'Pong'), cls: 'act-call', onClick: () => done({ type: 'pong' }) });
+      // When a joker would be used, the button shows the tiles, so the joker is not spent by surprise.
+      const withJoker = (tiles: Tile[]) =>
+        tiles.some((t) => t.kind === JOKER)
+          ? `<span class="act-tiles">${[...tiles.map((t) => miniTile(t.kind, this.hints)), miniTile(options.tile.kind, this.hints, 'claimed')].join('')}</span>`
+          : '';
+      if (options.canKong) buttons.push({ html: this.callButton('槓', 'Kong') + withJoker(options.kongTiles), cls: 'act-call', onClick: () => done({ type: 'kong' }) });
+      if (options.canPong) buttons.push({ html: this.callButton('碰', 'Pong') + withJoker(options.pongTiles), cls: 'act-call', onClick: () => done({ type: 'pong' }) });
       for (const [a, b] of options.chows) {
-        const trio = sortTiles([a, b, options.tile].slice());
+        // A joker is shown in the place it fills.
+        const d = options.tile.kind;
+        const spot = (t: Tile) => {
+          if (t.kind !== JOKER) return t.kind;
+          const real = (t === a ? b : a).kind;
+          if (t === a) return real === d - 1 ? d - 2 : real === d + 1 ? d - 1 : d + 1;
+          return real === d - 2 ? d - 1 : real === d - 1 ? d + 1 : d + 2;
+        };
+        const trio = [a, b, options.tile].sort((x, y) => spot(x) - spot(y));
         const tiles = trio.map((t) => miniTile(t.kind, this.hints, t.id === options.tile.id ? 'claimed' : '')).join('');
         buttons.push({
           html: this.callButton('吃', 'Chow') + `<span class="act-tiles">${tiles}</span>`,

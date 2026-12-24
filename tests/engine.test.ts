@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { decompose, isComplete, shanten } from '../src/engine/hand';
 import { scoreHand, basePoints } from '../src/engine/scoring';
-import { advanceMatch, newMatch, playHand, type Agent, type HandResult } from '../src/engine/game';
+import { advanceMatch, chowOptions, claimOptions, evaluateWin, newMatch, playHand, type Agent, type GameEvent, type HandResult, type HandState } from '../src/engine/game';
 import { createBot, type Skill } from '../src/engine/bot';
-import { EAST, GREEN, NORTH, RED, SOUTH, TOTAL_TILES, WHITE, buildTiles, seededRng } from '../src/engine/tiles';
+import { EAST, GREEN, JOKER, NORTH, RED, SOUTH, TOTAL_TILES, WHITE, buildTiles, isBonus, seededRng, type Tile } from '../src/engine/tiles';
 
 /** Builds counts from a list of kinds. */
 const hand = (...kinds: number[]) => {
@@ -176,4 +176,82 @@ describe('claims offered to a player who decides last', () => {
     expect(accepted).toBeGreaterThan(50);
     expect(overruled).toBe(0);
   }, 20000);
+});
+
+/** A table where seat 1 holds the given kinds and the wall holds one spare tile. */
+const tableWith = (kinds: number[]): HandState => {
+  let id = 0;
+  const tile = (kind: number): Tile => ({ id: id++, kind });
+  const players = [0, 1, 2].map((seat) => ({ seat, hand: seat === 1 ? kinds.map(tile) : [], melds: [], bonus: [], discards: [] }));
+  return { players, wall: [tile(0)], dealer: 0, roundWind: EAST, minTai: 3, turn: 0, drawnId: null, lastDiscard: null };
+};
+
+describe('joker in a claimed set', () => {
+  it('lets one matching tile and a joker claim a pong', () => {
+    const state = tableWith([RED, JOKER, 0, 1, 2, 3, 4, 5, 6, 7, 8, EAST, SOUTH]);
+    const options = claimOptions(state, 1, { id: 99, kind: RED }, 0);
+    expect(options.canPong).toBe(true);
+    expect(options.pongTiles.map((t) => t.kind)).toEqual([RED, JOKER]);
+    expect(options.canKong).toBe(false);
+  });
+  it('keeps the joker when two matching tiles are in the hand', () => {
+    const state = tableWith([RED, RED, JOKER, 1, 2, 3, 4, 5, 6, 7, 8, EAST, SOUTH]);
+    const options = claimOptions(state, 1, { id: 99, kind: RED }, 0);
+    expect(options.pongTiles.map((t) => t.kind)).toEqual([RED, RED]);
+    expect(options.kongTiles.map((t) => t.kind)).toEqual([RED, RED, JOKER]);
+  });
+  it('does not claim with jokers alone', () => {
+    const state = tableWith([JOKER, JOKER, 0, 1, 2, 3, 4, 5, 6, 7, 8, EAST, SOUTH]);
+    expect(claimOptions(state, 1, { id: 99, kind: RED }, 0).canPong).toBe(false);
+  });
+  it('lets one neighbour tile and a joker claim a chow, offered once', () => {
+    const state = tableWith([3, JOKER, EAST, SOUTH]);
+    const chows = chowOptions(state.players[1].hand, { id: 99, kind: 4 });
+    expect(chows.map((pair) => pair.map((t) => t.kind).sort((a, b) => a - b))).toEqual([[3, JOKER]]);
+  });
+  it('counts a joker on the table against the no-joker tai', () => {
+    const state = tableWith([0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0]);
+    const joker = { id: 200, kind: JOKER };
+    state.players[1].melds.push({ type: 'pong', tiles: [{ id: 201, kind: RED }, joker, { id: 202, kind: RED }], concealed: false });
+    const score = evaluateWin(state, 1, null, true, false)!;
+    const names = score.items.map((it) => it.name);
+    expect(names).toContain('Red Dragon set');
+    expect(names).not.toContain('No joker');
+  });
+});
+
+describe('bonus tiles', () => {
+  it('puts out every bonus tile in the hand before drawing the replacements', async () => {
+    const rng = seededRng(3);
+    let checked = 0;
+    for (let n = 0; n < 40; n++) {
+      const agents = (['skilled', 'skilled', 'skilled'] as Skill[]).map((s) => createBot(s, rng));
+      // Replacement tiles that arrived in the current run of draws. Only these may still be bonus tiles in the hand.
+      const fresh = new Set<number>();
+      await playHand({
+        dealer: 0,
+        roundWind: EAST,
+        minTai: 3,
+        rng,
+        agents,
+        emit: (event: GameEvent, state) => {
+          if (event.type === 'bonus') return;
+          if (event.type !== 'draw' || !event.replacement) return void fresh.clear();
+          const overlooked = state.players[event.seat].hand.filter((t) => isBonus(t.kind) && t.id !== state.drawnId && !fresh.has(t.id));
+          expect(overlooked).toEqual([]);
+          fresh.add(state.drawnId!);
+          checked++;
+        },
+      });
+    }
+    expect(checked).toBeGreaterThan(40);
+  });
+  it('asks the player which bonus tile to put out', async () => {
+    const rng = seededRng(5);
+    const bots = (['skilled', 'skilled', 'skilled'] as Skill[]).map((s) => createBot(s, rng));
+    let asked = 0;
+    const person: Agent = { ...bots[0], chooseBonus: (_state, _seat, tiles) => (asked++, tiles[tiles.length - 1].id) };
+    for (let n = 0; n < 10; n++) await playHand({ dealer: 0, roundWind: EAST, minTai: 3, rng, agents: [person, bots[1], bots[2]] });
+    expect(asked).toBeGreaterThan(5);
+  });
 });

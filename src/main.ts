@@ -28,13 +28,17 @@ interface Settings {
   voice: boolean;
   hints: boolean;
   manualDraw: boolean;
+  /** When true, bonus tiles go out by themselves. When false, the player taps them. */
+  autoBonus: boolean;
+  /** Show, after a win, which tiles earned each tai. */
+  showScoring: boolean;
   /** Currency sign shown in front of every amount. */
   currency: string;
   /** Money one scoring point is worth. A 1-tai hand pays one point per share. */
   stake: number;
 }
 
-const DEFAULTS: Settings = { skills: ['skilled', 'skilled'], minTai: 3, rounds: 1, speed: 1, volume: 0.8, muted: false, voice: true, hints: false, manualDraw: true, currency: 'RM', stake: 0.1 };
+const DEFAULTS: Settings = { skills: ['skilled', 'skilled'], minTai: 3, rounds: 1, speed: 1, volume: 0.8, muted: false, voice: true, hints: false, manualDraw: true, autoBonus: false, showScoring: true, currency: 'RM', stake: 0.1 };
 const SETTINGS_KEY = 'mahjong3.settings';
 const MATCH_KEY = 'mahjong3.match';
 const NAMES = ['You', 'Auntie Mei', 'Uncle Wong'];
@@ -203,6 +207,8 @@ function showSettings(): void {
     <div class="field"><label>Game speed</label>${seg('speed', [['1.5', 'Relaxed'], ['1', 'Normal'], ['0.6', 'Fast']], String(settings.speed))}</div>
     <div class="field"><label>Tile helper marks<small>Small numbers and letters in the tile corner</small></label>${seg('hints', [['off', 'Off'], ['on', 'On']], settings.hints ? 'on' : 'off')}</div>
     <div class="field"><label>Taking a tile<small>Tap the wall to take your tile, or have it come to you by itself</small></label>${seg('manualDraw', [['on', 'I tap the wall'], ['off', 'Automatic']], settings.manualDraw ? 'on' : 'off')}</div>
+    <div class="field"><label>Bonus tiles<small>Tap your bonus tiles to put them out, or have them go out by themselves</small></label>${seg('autoBonus', [['off', 'I tap them'], ['on', 'Automatic']], settings.autoBonus ? 'on' : 'off')}</div>
+    <div class="field"><label>Scoring breakdown<small>After a win, show the sets in the hand and which tiles earned each tai</small></label>${seg('showScoring', [['on', 'On'], ['off', 'Off']], settings.showScoring ? 'on' : 'off')}</div>
     <h3>Sound</h3>
     <div class="field"><label>Volume</label><input type="range" min="0" max="1" step="0.05" value="${settings.volume}" data-range="volume" /></div>
     <div class="field"><label>Spoken calls<small>${sound.hasVoice() ? 'Calls are spoken in Chinese' : 'Needs a Chinese voice on this device; none found yet'}</small></label>${seg('voice', [['off', 'Off'], ['on', 'On']], settings.voice ? 'on' : 'off')}</div>
@@ -221,6 +227,8 @@ function showSettings(): void {
     if (name === 'stake') settings.stake = Number(value);
     if (name === 'hints') settings.hints = value === 'on';
     if (name === 'manualDraw') settings.manualDraw = value === 'on';
+    if (name === 'autoBonus') settings.autoBonus = value === 'on';
+    if (name === 'showScoring') settings.showScoring = value === 'on';
     if (name === 'voice') settings.voice = value === 'on';
     applySettings();
     table.render(true);
@@ -249,16 +257,17 @@ function showRules(): void {
     <h3>The 84 tiles</h3>
     <p>Dots 1 to 9, four of each.</p>${gallery(range(0, 8))}
     <p>Winds East, South, West, North and dragons Red, Green, White, four of each.</p>${gallery(range(9, 15))}
-    <p>Four jokers. A joker stands for any tile inside your concealed hand.</p>${gallery([JOKER])}
+    <p>Four jokers (Fei). A joker stands for any tile, in your hand and in a set you claim.</p>${gallery([JOKER])}
     <p>Sixteen bonus tiles: Flowers, Seasons, Animals and Arts.</p>${gallery(range(17, 32))}
     <h3>Play</h3>
     <ul>
       <li>Play order is you, then the player on your right, then the player on your left.</li>
-      <li>A bonus tile is shown at once and replaced with a new tile.</li>
+      <li>Bonus tiles are put out, and each one is replaced with a new tile from the wall. At the start, all your bonus tiles go out before you take the new tiles.</li>
       <li>Pong and kong can be claimed from any player's discard.</li>
       <li>Chow can be claimed only from the player before you. Chows exist only in dots.</li>
       <li>A winning hand is four sets and one pair, worth at least the minimum tai.</li>
-      <li>A joker cannot be used to claim a discard. A discarded joker cannot be claimed.</li>
+      <li>A joker can fill one missing tile when you claim a pong, kong or chow. You need at least one real matching tile in your hand. A joker shown in a set on the table still costs the “No joker” tai.</li>
+      <li>A discarded joker cannot be claimed.</li>
       <li>If two players can win on the same discard, the player next in turn order wins.</li>
       <li>The hand is a draw when the wall is empty.</li>
       <li>The dealer stays dealer after a dealer win or a draw, for at most three hands in a row.</li>
@@ -312,6 +321,38 @@ function handMarkup(state: HandState, result: HandResult): string {
   return `<div class="result-hand">${groups.join('')}</div>`;
 }
 
+/** The winning hand set by set, then one row per tai item with the tiles that earned it. */
+function scoringMarkup(state: HandState, result: HandResult): string {
+  const p = state.players[result.winner!];
+  const score = result.score!;
+  const winning = p.hand.find((t) => t.id === result.winningTileId);
+  // Mark the winning tile once, in a concealed set that holds it.
+  let marked = false;
+  const sets = score.sets.map((set, index) => {
+    const fromHand = index >= p.melds.length;
+    const tiles = set.tiles.map((k) => {
+      const win = fromHand && !marked && winning !== undefined && k === winning.kind;
+      if (win) marked = true;
+      return miniTile(k, settings.hints, win ? 'win' : '');
+    });
+    const label = set.type === 'pair' ? 'Pair' : set.type === 'chow' ? 'Chow' : set.type === 'kong' ? 'Kong' : 'Pong';
+    return `<span class="set"><span class="group">${tiles.join('')}</span><small>${label}${fromHand ? '' : ' · on table'}</small></span>`;
+  });
+  const rows = score.items.map(
+    (it) =>
+      `<li><span class="tai-tiles">${it.tiles ? it.tiles.map((k) => miniTile(k, settings.hints)).join('') : '<em>Whole hand</em>'}</span><span>${it.name}</span><span>${it.tai} tai</span></li>`,
+  );
+  const limited = score.rawTai > score.tai;
+  const sum = score.items.map((it) => it.tai).join(' + ');
+  return `
+    <div class="result-hand sets">${sets.join('')}</div>
+    <ul class="tai-list detailed">
+      ${rows.join('')}
+      <li class="total"><span>${score.items.length > 1 && !limited ? `<span class="tai-sum">${sum} = </span>` : ''}${score.tai} tai${limited ? ' (limit)' : ''}</span><span>${money(basePoints(score.tai))} per share</span></li>
+    </ul>
+    <p class="sub tai-note">One tai pays ${money(1)} per share. Each extra tai doubles it.</p>`;
+}
+
 function paymentsMarkup(result: HandResult, scoresAfter: number[]): string {
   return `<div class="pay">${NAMES.map((name, s) => {
     const d = result.payments[s];
@@ -335,11 +376,14 @@ function showHandResult(state: HandState, result: HandResult, m: MatchState): Pr
       body = `
         <h2>${who}</h2>
         <p class="sub">${how}</p>
-        ${handMarkup(state, result)}
+        ${
+          settings.showScoring
+            ? scoringMarkup(state, result)
+            : `${handMarkup(state, result)}
         <ul class="tai-list">
-          ${result.score.items.map((it) => `<li><span>${it.name}</span><span>${it.tai}</span></li>`).join('')}
           <li class="total"><span>${result.score.tai} tai${limited ? ' (limit)' : ''}</span><span>${money(basePoints(result.score.tai))} per share</span></li>
-        </ul>`;
+        </ul>`
+        }`;
       if (result.winner === 0) sound.coins();
     }
     const panel = openPanel(`
@@ -402,6 +446,13 @@ function makeAgents(id: number): Agent[] {
       const action = await table.promptTurn(state, options);
       guard();
       return action;
+    },
+    async chooseBonus(state, _seat, tiles) {
+      guard();
+      if (settings.autoBonus) return tiles[0].id;
+      const id = await table.promptBonus(state, tiles);
+      guard();
+      return id;
     },
     async chooseClaim(state, _seat, options) {
       guard();
