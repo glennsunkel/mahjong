@@ -3,3 +3,5 @@ dist
 dev-dist
 .npm
 worktodo
+.amplify
+amplify_outputs*

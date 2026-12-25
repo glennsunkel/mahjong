@@ -7,6 +7,9 @@
   --ivory-shade: #e2d7b8;
   --jade: #1e7a4f;
   --jade-deep: #0f4a30;
+  /* Tile backs. A career can change these. */
+  --back: #1c7d50;
+  --back-deep: #125c3a;
   --gold: #d9b45a;
   --gold-soft: #f1dc9c;
   --red: #b4231c;
@@ -175,7 +178,7 @@ button {
   overflow: hidden;
   background:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)' opacity='.38'/%3E%3C/svg%3E"),
-    radial-gradient(ellipse 85% 75% at 50% 42%, #2a8a5c 0%, var(--felt) 48%, var(--felt-deep) 100%);
+    radial-gradient(ellipse 85% 75% at 50% 42%, color-mix(in srgb, var(--felt) 78%, #8fd9b0) 0%, var(--felt) 48%, var(--felt-deep) 100%);
   box-shadow:
     inset 0 0 0 2px rgba(0, 0, 0, 0.55),
     inset 0 0 0 3px rgba(217, 180, 90, 0.4),
@@ -275,8 +278,8 @@ button {
     inset 0 -3px 5px rgba(160, 135, 80, 0.22),
     0 3px 0 #d8cca8,
     0 4px 0 #b9ab82,
-    0 8px 0 #1c8053,
-    0 10px 0 #0f5335,
+    0 8px 0 var(--back),
+    0 10px 0 var(--back-deep),
     0 13px 10px rgba(0, 0, 0, 0.45);
 }
 
@@ -292,12 +295,12 @@ button {
   background:
     repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.07) 0 2px, transparent 2px 9px),
     repeating-linear-gradient(45deg, rgba(0, 0, 0, 0.08) 0 2px, transparent 2px 9px),
-    linear-gradient(155deg, #2fa26c 0%, #1c7d50 50%, #125c3a 100%);
+    linear-gradient(155deg, color-mix(in srgb, var(--back) 80%, white) 0%, var(--back) 50%, var(--back-deep) 100%);
   box-shadow:
     inset 0 0 0 1px rgba(255, 255, 255, 0.25),
     inset 0 0 0 5px rgba(0, 0, 0, 0.08),
-    0 3px 0 #0f5335,
-    0 5px 0 #0c4029,
+    0 3px 0 var(--back-deep),
+    0 5px 0 color-mix(in srgb, var(--back-deep) 72%, black),
     0 9px 0 #e6dcbd,
     0 10px 0 #b9ab82,
     0 13px 10px rgba(0, 0, 0, 0.45);
@@ -324,8 +327,8 @@ button {
     0 0 0 2.5px var(--gold),
     0 3px 0 #d8cca8,
     0 4px 0 #b9ab82,
-    0 8px 0 #1c8053,
-    0 10px 0 #0f5335,
+    0 8px 0 var(--back),
+    0 10px 0 var(--back-deep),
     0 22px 16px rgba(0, 0, 0, 0.45);
 }
 
@@ -657,7 +660,7 @@ button {
 .mini-tile svg { display: block; width: 100%; height: 100%; }
 .mini-tile.claimed { box-shadow: 0 0 0 2px var(--gold), 0 3px 0 #1c8053; }
 .mini-tile.win { box-shadow: 0 0 0 2px #ff6a4d, 0 0 10px rgba(255, 120, 80, 0.8), 0 3px 0 #1c8053; }
-.mini-tile.back { background: linear-gradient(155deg, #2fa26c, #125c3a); box-shadow: 0 1.5px 0 #0c4029, 0 3px 0 #e6dcbd, 0 4px 4px rgba(0, 0, 0, 0.35); }
+.mini-tile.back { background: linear-gradient(155deg, color-mix(in srgb, var(--back) 80%, white), var(--back-deep)); box-shadow: 0 1.5px 0 #0c4029, 0 3px 0 #e6dcbd, 0 4px 4px rgba(0, 0, 0, 0.35); }
 
 /* ---------- overlays ---------- */
 .overlay {
@@ -986,7 +989,7 @@ body[data-game='solitaire'] #solitaire {
   flex-direction: column;
   background:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)' opacity='.38'/%3E%3C/svg%3E"),
-    radial-gradient(ellipse 85% 75% at 50% 45%, #2a8a5c 0%, var(--felt) 48%, var(--felt-deep) 100%);
+    radial-gradient(ellipse 85% 75% at 50% 45%, color-mix(in srgb, var(--felt) 78%, #8fd9b0) 0%, var(--felt) 48%, var(--felt-deep) 100%);
   box-shadow:
     inset 0 0 0 2px rgba(0, 0, 0, 0.55),
     inset 0 0 0 3px rgba(217, 180, 90, 0.4),
@@ -1289,4 +1292,73 @@ body[data-game='solitaire'] #solitaire {
   .sol-bar { flex-direction: column; justify-content: center; gap: 4px; padding: 6px 8px 6px 2px; }
   .sol-btn { flex: none; flex-direction: row; gap: 5px; min-height: 40px; padding: 4px 10px 4px 8px; border-radius: 999px; font-size: 12.5px; }
   .sol-note { bottom: 10px; }
+}
+
+/* ------------------------------------------------------------------ accounts and career mode */
+
+.btn.small { min-height: 38px; padding: 6px 14px; font-size: 14.5px; border-radius: 10px; flex: none; }
+.btn.gold { color: #3a2408; background: linear-gradient(180deg, #f1dc9c, #d9b45a); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6), 0 4px 0 #8a6a22, 0 8px 14px rgba(0, 0, 0, 0.25); }
+.btn:disabled { filter: grayscale(0.5) brightness(0.9); cursor: default; }
+.link { display: block; margin: 12px auto 0; background: none; border: none; color: #8c1610; text-decoration: underline; font: inherit; font-size: 14px; cursor: pointer; }
+.link[hidden], .field[hidden] { display: none; }
+
+.account-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding-top: 12px; border-top: 1px solid rgba(92, 18, 13, 0.14); }
+p.account-line { display: block; text-align: center; }
+
+.field.stack { flex-direction: column; align-items: stretch; gap: 8px; }
+.text-input { width: 100%; min-height: 46px; padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(92, 18, 13, 0.35); background: #fffdf5; color: var(--ink); font: inherit; font-size: 17px; }
+.text-input:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
+.text-input.missing { border-color: #a11a14; background: #fff1ee; }
+.text-input.code { font-family: 'Marcellus', Georgia, serif; font-size: 26px; letter-spacing: 0.4em; text-align: center; }
+.text-input[readonly] { background: #efe7d0; color: #6b5338; }
+.form-error { min-height: 1.4em; color: #a11a14; font-size: 14.5px; }
+
+.notice { margin: 12px 0; padding: 10px 12px; border-radius: 10px; background: rgba(217, 180, 90, 0.22); border: 1px solid rgba(138, 106, 34, 0.35); font-size: 14.5px; line-height: 1.4; }
+.notice.good { background: rgba(30, 122, 79, 0.14); border-color: rgba(15, 74, 48, 0.35); }
+.notice .btn-row { margin-top: 10px; }
+
+.avatar { flex: none; width: 46px; }
+.avatar .mini-tile { width: 100%; height: auto; aspect-ratio: 3 / 4; margin: 0; }
+.career-head { display: flex; align-items: center; gap: 14px; }
+.career-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.career-who b { font-family: 'Marcellus', Georgia, serif; font-size: 24px; color: #5c120d; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.career-who span { color: #6b5338; font-size: 14px; }
+.career-money { text-align: right; font-family: 'Marcellus', Georgia, serif; font-size: 24px; color: #0f6a3d; font-variant-numeric: tabular-nums; }
+.career-money small { display: block; font-family: inherit; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #6b5338; }
+.rep { margin: 12px 0 16px; }
+.rep-bar { height: 10px; border-radius: 6px; background: rgba(92, 18, 13, 0.14); overflow: hidden; }
+.rep-bar i { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, #d9b45a, #f1dc9c); box-shadow: inset 0 0 0 1px rgba(138, 106, 34, 0.5); }
+.rep-text { display: flex; justify-content: space-between; gap: 10px; margin-top: 5px; font-size: 13px; color: #6b5338; }
+
+.slots, .venues { display: flex; flex-direction: column; gap: 10px; margin: 14px 0; }
+.slot, .venue { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 253, 245, 0.7); border: 1px solid rgba(92, 18, 13, 0.18); }
+.slot.empty { border-style: dashed; background: none; }
+.slot-text, .venue-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.slot-text b, .venue-text b { font-family: 'Marcellus', Georgia, serif; font-size: 18px; color: #5c120d; }
+.slot-text span, .venue-text span { font-size: 13.5px; color: #6b5338; line-height: 1.35; }
+.venue-text b small { margin-left: 6px; font-family: system-ui, sans-serif; font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: #8a6a22; }
+.venue.locked { opacity: 0.72; }
+.venue .why { color: #8c1610; }
+.venue .lock { flex: none; font-size: 12.5px; letter-spacing: 0.06em; text-transform: uppercase; color: #6b5338; }
+
+.pick-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick { border: 2px solid transparent; border-radius: 10px; background: rgba(255, 253, 245, 0.7); padding: 5px; cursor: pointer; font: inherit; font-size: 13.5px; color: var(--ink); }
+.pick.on { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(217, 180, 90, 0.4); background: #fffdf5; }
+.pick.avatar { width: 50px; }
+.pick.swatch { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; }
+.pick.swatch i { width: 30px; height: 30px; border-radius: 7px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25); }
+
+.lines { list-style: none; margin: 8px 0; padding: 0; }
+.lines li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px dashed rgba(92, 18, 13, 0.2); font-size: 15px; font-variant-numeric: tabular-nums; }
+.lines li > span:last-child { text-align: right; }
+.lines.three li { display: grid; grid-template-columns: 1fr auto minmax(84px, auto); }
+.lines li.head { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #6b5338; }
+.lines li.total { border-bottom: none; font-family: 'Marcellus', Georgia, serif; font-size: 19px; color: #5c120d; }
+.lines.scroll { max-height: 46vh; overflow-y: auto; padding-right: 6px; }
+.lines .up, .notice .up { color: #0f6a3d; }
+.lines .down, .notice .down { color: #a11a14; }
+
+@media (max-width: 520px) {
+  .slot, .venue { flex-wrap: wrap; }
+  .career-who b, .career-money { font-size: 20px; }
 }

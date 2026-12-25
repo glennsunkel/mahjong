@@ -121,6 +121,15 @@ export class SolitaireView {
     this.refresh();
   }
 
+  /** Takes the game off the board, for example when another player signs in. */
+  clear(): void {
+    this.game = null;
+    this.selected = null;
+    this.board.replaceChildren();
+    this.tiles.clear();
+    this.label.innerHTML = '';
+  }
+
   /** Draws the faces again, after a setting changed. */
   redraw(): void {
     if (!this.game) return;

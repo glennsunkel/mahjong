@@ -20,6 +20,13 @@ import { miniTile, solitaireMiniTile } from './ui/tileArt';
 import { SolitaireGame, type SavedGame } from './solitaire/engine';
 import { DIFFICULTY_LABEL, LAYOUTS, layoutById, levelOf, type Layout } from './solitaire/layouts';
 import { SolitaireView, formatTime } from './solitaire/view';
+import { closePanel, esc, initPanel, on, openPanel } from './ui/panel';
+import { SaveStore, memoryStorage, type KeyValue, type SyncState } from './save/store';
+import { combineBest, combineSettings } from './save/merge';
+import { createAccount, rememberedUser, type AccountUser } from './save/account';
+import { CAREER, STARTER_TABLES, STARTER_TILES, type Venue } from './career/config';
+import { RECOVERY_VENUE, careerKey, formatMoney, pointMoney, recordHand, settleGame, startGame, type Career } from './career/career';
+import { createCareerScreens } from './career/screens';
 
 interface Settings {
   skills: [Skill, Skill];
@@ -54,33 +61,52 @@ interface Best {
 }
 
 const DEFAULTS: Settings = { skills: ['skilled', 'skilled'], minTai: 3, rounds: 1, speed: 1, volume: 0.8, muted: false, voice: true, hints: false, manualDraw: true, autoBonus: false, showScoring: true, currency: 'RM', stake: 0.1, solLayout: 'stones', solShade: true, solCleared: 0 };
-const SETTINGS_KEY = 'mahjong3.settings';
-const MATCH_KEY = 'mahjong3.match';
-const SOL_GAME_KEY = 'mahjong3.solitaire.game';
-const SOL_BEST_KEY = 'mahjong3.solitaire.best';
-const NAMES = ['You', 'Auntie Mei', 'Uncle Wong'];
+const SETTINGS_KEY = 'settings';
+const MATCH_KEY = 'match';
+const SOL_GAME_KEY = 'solitaire.game';
+const SOL_BEST_KEY = 'solitaire.best';
+/** Progress made without an account. It is carried into the account at sign-in. */
+const GUEST_KEYS = [SETTINGS_KEY, MATCH_KEY, SOL_GAME_KEY, SOL_BEST_KEY];
+const QUICK_NAMES = ['You', 'Auntie Mei', 'Uncle Wong'];
+/** The names at the table now. A career game puts the venue's regulars here. */
+const NAMES = [...QUICK_NAMES];
 
-function load<T>(key: string, fallback: T): T {
+/** The browser's storage, or a store in memory when the browser blocks it. */
+const deviceStorage: KeyValue = (() => {
   try {
-    const raw = localStorage.getItem(key);
-    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+    localStorage.getItem(SETTINGS_KEY);
+    return localStorage;
   } catch {
-    return fallback;
+    return memoryStorage();
   }
-}
+})();
+const store = new SaveStore(deviceStorage, { [SETTINGS_KEY]: combineSettings, [SOL_BEST_KEY]: combineBest });
+const account = createAccount(deviceStorage);
+/** The signed-in player, or null when playing without an account. */
+let user: AccountUser | null = account.kind === 'none' ? null : rememberedUser(deviceStorage);
+if (user) store.useAccount(user.id, account.cloud(user), GUEST_KEYS);
 
-function save(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Storage can be full or blocked; the game still works without saving.
-  }
-}
+const load = <T>(key: string, fallback: T): T => store.get(key, fallback);
+const save = (key: string, value: unknown): void => store.set(key, value);
 
-const settings: Settings = load(SETTINGS_KEY, DEFAULTS);
+/** A career game on the table. Null for a quick match. */
+interface CareerRun {
+  slot: number;
+  career: Career;
+  venue: Venue;
+}
+let careerRun: CareerRun | null = null;
+
+const settings: Settings = { ...structuredClone(DEFAULTS), ...load(SETTINGS_KEY, DEFAULTS) };
+
 
 /** Shows scoring points as money at the chosen stake. */
 function money(points: number, signed = false): string {
+  if (careerRun) {
+    // The free game has no money on the table, so it is shown in points.
+    if (careerRun.venue.stake === 0) return `${points < 0 ? '\u2212' : signed && points > 0 ? '+' : ''}${Math.abs(points).toLocaleString()} pts`;
+    return formatMoney(points * pointMoney(careerRun.venue), signed);
+  }
   const value = points * settings.stake;
   const amount = Math.abs(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const sign = value < 0 ? '\u2212' : signed && value > 0 ? '+' : '';
@@ -93,6 +119,7 @@ if (import.meta.env.DEV) (window as unknown as { __table: TableView }).__table =
 const solitaire = new SolitaireView(document.getElementById('solitaire')!, sound);
 if (import.meta.env.DEV) (window as unknown as { __solitaire: SolitaireView }).__solitaire = solitaire;
 const overlay = document.getElementById('overlay')!;
+initPanel(overlay, sound);
 const soundBtn = document.getElementById('btn-sound')!;
 const menuBtn = document.getElementById('btn-menu')!;
 
@@ -109,6 +136,15 @@ const ICON_SOUND_ON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor
 const ICON_SOUND_OFF = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" fill="currentColor"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>`;
 const ICON_MENU = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg>`;
 
+/** How well the two computer players at the table play. A career venue decides this for its regulars. */
+const tableSkills = (): [Skill, Skill] => (careerRun ? [careerRun.venue.opponents[0].skill, careerRun.venue.opponents[1].skill] : settings.skills);
+
+/** Reads the settings again, after signing in or out or after another device changed them. */
+function reloadSettings(): void {
+  Object.assign(settings, structuredClone(DEFAULTS), load(SETTINGS_KEY, DEFAULTS));
+  applySettings();
+}
+
 function applySettings(): void {
   sound.volume = settings.volume;
   sound.muted = settings.muted;
@@ -122,10 +158,11 @@ function applySettings(): void {
     table.hints = settings.hints;
     table.refreshFaces();
   }
+  const skills = tableSkills();
   table.players = [
     { name: NAMES[0], detail: 'You' },
-    { name: NAMES[1], detail: SKILL_LABEL[settings.skills[0]] },
-    { name: NAMES[2], detail: SKILL_LABEL[settings.skills[1]] },
+    { name: NAMES[1], detail: SKILL_LABEL[skills[0]] },
+    { name: NAMES[2], detail: SKILL_LABEL[skills[1]] },
   ];
   if (solitaire.hints !== settings.hints || solitaire.shade !== settings.solShade) {
     solitaire.hints = settings.hints;
@@ -137,28 +174,6 @@ function applySettings(): void {
 }
 
 // ------------------------------------------------------------------ overlay helpers
-
-function openPanel(html: string, wide = false): HTMLElement {
-  overlay.innerHTML = `<div class="panel${wide ? ' wide' : ''}" role="dialog" aria-modal="true">${html}</div>`;
-  overlay.classList.remove('peek');
-  overlay.classList.add('open');
-  return overlay.firstElementChild as HTMLElement;
-}
-
-function closePanel(): void {
-  overlay.classList.remove('open', 'peek');
-  overlay.innerHTML = '';
-}
-
-function on(panel: HTMLElement, selector: string, handler: (el: HTMLElement) => void): void {
-  panel.querySelectorAll<HTMLElement>(selector).forEach((el) =>
-    el.addEventListener('click', () => {
-      sound.unlock();
-      sound.select();
-      handler(el);
-    }),
-  );
-}
 
 const savedMatch = (): MatchState | null => {
   const m = load<MatchState | null>(MATCH_KEY, null);
@@ -187,21 +202,23 @@ function showHome(): void {
         <span>A calm puzzle for one. Match pairs to clear the board.</span>
       </button>
     </div>
+    ${accountLine()}
   `,
     true,
   );
+  panel.dataset.screen = 'home';
   on(panel, '[data-game]', (el) => {
     setMode(el.dataset.game as GameMode);
     showMenu();
   });
+  on(panel, '[data-act="account"]', () => (user ? showAccount() : showSignIn()));
 }
 
 function setMode(next: GameMode): void {
   if (mode === next) return;
   if (next === 'solitaire' && match && !match.finished) {
     // The match is saved at the start of each hand. It can be continued from there later.
-    runId++;
-    match = null;
+    leaveTable();
   }
   if (next === 'three' && solitaire.game) saveSolitaire(solitaire.game);
   mode = next;
@@ -212,6 +229,7 @@ function setMode(next: GameMode): void {
 function showMenu(): void {
   if (mode === null) return showHome();
   if (mode === 'solitaire') return showSolitaireMenu();
+  if (careerRun) return showCareerGameMenu(careerRun);
   const inGame = match !== null && !match.finished;
   const resumable = !inGame && savedMatch() !== null;
   const panel = openPanel(`
@@ -224,6 +242,7 @@ function showMenu(): void {
       ${inGame ? `<button class="btn green" data-act="resume">Back to the table</button>` : ''}
       ${resumable ? `<button class="btn green" data-act="continue">Continue match</button>` : ''}
       <button class="btn${inGame ? ' plain' : ''}" data-act="new">${inGame ? 'Leave this match and start a new one' : 'New match'}</button>
+      <button class="btn${inGame ? ' plain' : ' gold'}" data-act="career">Career mode</button>
       <button class="btn plain" data-act="settings">Settings</button>
       <button class="btn plain" data-act="rules">Rules and scoring</button>
       ${installPrompt ? `<button class="btn plain" data-act="install">Install as an app</button>` : ''}
@@ -234,6 +253,9 @@ function showMenu(): void {
     switch (el.dataset.act) {
       case 'home':
         showHome();
+        break;
+      case 'career':
+        openCareer();
         break;
       case 'resume':
         closePanel();
@@ -328,12 +350,8 @@ const bestResults = (): Record<string, Best> => load<Record<string, Best>>(SOL_B
 
 function saveSolitaire(game: SolitaireGame): void {
   if (game.solved) {
-    try {
-      localStorage.removeItem(SOL_GAME_KEY);
-    } catch {
-      // Nothing to remove when storage is blocked.
-    }
-  } else save(SOL_GAME_KEY, game);
+    store.remove(SOL_GAME_KEY);
+  } else save(SOL_GAME_KEY, JSON.parse(JSON.stringify(game)));
 }
 
 function savedSolitaire(): SolitaireGame | null {
@@ -815,7 +833,7 @@ function makeAgents(id: number): Agent[] {
       return action;
     },
   };
-  const bots = settings.skills.map((skill) => {
+  const bots = tableSkills().map((skill) => {
     const bot = createBot(skill, Math.random);
     const wrapped: Agent = {
       async chooseTurn(state, seat, options) {
@@ -831,11 +849,42 @@ function makeAgents(id: number): Agent[] {
   return [human, ...bots];
 }
 
-async function runMatch(m: MatchState): Promise<void> {
-  const id = ++runId;
+/** Stops the game on the table without ending it. A quick match and a career game are both saved after every hand. */
+function leaveTable(): void {
+  runId++;
+  match = null;
+  if (careerRun) {
+    careerRun = null;
+    NAMES.splice(0, NAMES.length, ...QUICK_NAMES);
+    applyLook(null, null);
+    applySettings();
+  }
+}
+
+/** Colours of the table cloth and the tile backs. Null puts the usual green back. */
+function applyLook(felt: readonly [string, string] | null, back: readonly [string, string] | null): void {
+  const style = document.documentElement.style;
+  const put = (name: string, value: string | undefined) => (value ? style.setProperty(name, value) : style.removeProperty(name));
+  put('--felt', felt?.[0]);
+  put('--felt-deep', felt?.[1]);
+  put('--back', back?.[0]);
+  put('--back-deep', back?.[1]);
+}
+
+async function runMatch(m: MatchState, run: CareerRun | null = null): Promise<void> {
+  leaveTable();
+  const id = runId;
   match = m;
   table.match = m;
-  save(MATCH_KEY, m);
+  if (run) {
+    careerRun = run;
+    NAMES.splice(0, NAMES.length, run.career.name, run.venue.opponents[0].name, run.venue.opponents[1].name);
+    const ownTable = STARTER_TABLES.find((t) => t.id === run.career.table)?.felt;
+    applyLook(run.venue.id === RECOVERY_VENUE.id && ownTable ? ownTable : run.venue.felt, STARTER_TILES.find((t) => t.id === run.career.tiles)?.back ?? null);
+    applySettings();
+  }
+  const persist = () => (run ? save(careerKey(run.slot), run.career) : save(MATCH_KEY, m));
+  persist();
   try {
     while (!m.finished) {
       const { state, result } = await playHand({
@@ -853,16 +902,251 @@ async function runMatch(m: MatchState): Promise<void> {
       });
       if (id !== runId) return;
       advanceMatch(m, result);
-      save(MATCH_KEY, m);
+      if (run) recordHand(run.career, result, m);
+      persist();
       table.render();
       await showHandResult(state, result, m);
       if (id !== runId) return;
     }
-    showMatchResult(m);
+    if (run) finishCareerGame(run);
+    else showMatchResult(m);
   } catch (err) {
     if (!(err instanceof Abandoned)) throw err;
   }
 }
+
+// ------------------------------------------------------------------ career mode
+
+const careerScreens = createCareerScreens({
+  store,
+  play(slot, career, venue, resume) {
+    setMode('three');
+    if (resume && career.active) return void runMatch(career.active.match, { slot, career, venue });
+    const m = newMatch(CAREER.rounds, Math.floor(Math.random() * 3));
+    startGame(career, venue, m);
+    void runMatch(m, { slot, career, venue });
+  },
+  settle(slot, career) {
+    const result = settleGame(career, Date.now());
+    save(careerKey(slot), career);
+    return result;
+  },
+  back: () => showMenu(),
+  coins: () => sound.coins(),
+});
+
+/** Pays or collects the money for the career game on the table, and shows the result. */
+function finishCareerGame(run: CareerRun): void {
+  const result = settleGame(run.career, Date.now());
+  save(careerKey(run.slot), run.career);
+  void store.flush();
+  leaveTable();
+  if (result) careerScreens.showSettlement(run.slot, result);
+  else careerScreens.showDashboard(run.slot);
+}
+
+/** Career mode is kept in the player's account, so it asks for a sign-in first. */
+function openCareer(): void {
+  if (user) return careerScreens.showSlots();
+  showSignIn(() => {
+    setMode('three');
+    careerScreens.showSlots();
+  }, 'Career mode is saved in your account, so you can carry on from any device. Sign in to start.');
+}
+
+/** The menu while a career game is on the table. */
+function showCareerGameMenu(run: CareerRun): void {
+  const score = match?.scores[0] ?? 0;
+  const panel = openPanel(`
+    <div class="logo">
+      <h1>${esc(run.venue.name)}</h1>
+      <p class="sub">${esc(run.career.name)} · you are ${money(score, true)} in this game</p>
+    </div>
+    <div class="btn-col">
+      <button class="btn green" data-act="resume">Back to the table</button>
+      <button class="btn plain" data-act="settle">Leave the table and settle now</button>
+      <button class="btn plain" data-act="later">Leave and come back later</button>
+      <button class="btn plain" data-act="settings">Settings</button>
+      <button class="btn plain" data-act="rules">Rules and scoring</button>
+    </div>
+    <p class="sub">Settling now ends the game at the scores as they stand. It does not count as a win.</p>
+  `);
+  on(panel, '[data-act]', (el) => {
+    switch (el.dataset.act) {
+      case 'resume':
+        return closePanel();
+      case 'settle':
+        return finishCareerGame(run);
+      case 'later':
+        leaveTable();
+        return careerScreens.showDashboard(run.slot);
+      case 'settings':
+        return showSettings();
+      case 'rules':
+        return showRules();
+    }
+  });
+}
+
+// ------------------------------------------------------------------ account
+
+const SYNC_TEXT: Record<SyncState, string> = {
+  device: 'Saved on this device only.',
+  saved: 'Everything is saved to your account.',
+  pending: 'Saving to your account\u2026',
+  syncing: 'Saving to your account\u2026',
+  offline: 'No connection. Your progress is safe on this device and will be sent when the connection is back.',
+};
+
+/** The line on the first screen that shows who is signed in. */
+function accountLine(): string {
+  if (account.kind === 'none') return `<p class="account-line sub">Progress is saved on this device.</p>`;
+  if (!user) return `<div class="account-line"><span class="sub">Progress is saved on this device only.</span><button class="btn small plain" data-act="account">Sign in to save your progress</button></div>`;
+  return `<div class="account-line"><span class="sub">Signed in as ${esc(user.email)}. <span data-sync>${SYNC_TEXT[store.syncState]}</span></span><button class="btn small plain" data-act="account">Account</button></div>`;
+}
+
+/** Shows the screen again when it lists saved progress that has just changed. */
+function refreshScreen(): void {
+  const screen = (overlay.firstElementChild as HTMLElement | null)?.dataset.screen;
+  if (!overlay.classList.contains('open')) return;
+  if (screen === 'home') showHome();
+  if (screen === 'account') showAccount();
+  if (screen === 'career-slots' && user) careerScreens.showSlots();
+}
+
+/** Puts away both games before the saved progress changes to another player's. */
+function putGamesAway(): void {
+  leaveTable();
+  if (solitaire.game) saveSolitaire(solitaire.game);
+  solitaire.clear();
+  mode = null;
+  delete document.body.dataset.game;
+}
+
+function signedIn(next: AccountUser): void {
+  putGamesAway();
+  user = next;
+  store.useAccount(next.id, account.cloud(next), GUEST_KEYS);
+  reloadSettings();
+  void store.sync();
+}
+
+async function signOut(): Promise<void> {
+  putGamesAway();
+  // Send what is still waiting, if there is a connection.
+  await Promise.race([store.flush(), pause(3000)]);
+  await account.signOut();
+  user = null;
+  store.useGuest();
+  reloadSettings();
+  showHome();
+}
+
+function showSignIn(after: () => void = showAccount, why = 'Sign in to keep your progress in both games and carry on from any device.'): void {
+  if (account.kind === 'none') {
+    const panel = openPanel(`<h2>Sign in</h2><p>Sign-in is not set up on this site yet. Your progress is saved on this device.</p><div class="btn-row"><button class="btn" data-act="back">Back</button></div>`);
+    on(panel, '[data-act="back"]', () => showMenu());
+    return;
+  }
+  const panel = openPanel(`
+    <h2>Sign in</h2>
+    <p class="sub">${why}</p>
+    ${account.kind === 'test' ? `<p class="notice">Test mode on the development server: accounts are kept on this device, no email is sent, and any six digits work as the code.</p>` : ''}
+    <form class="sign-in" novalidate>
+      <div class="field stack"><label for="sign-email">Your email address<small>We send a six-digit code to it. There is no password. A new address gets a new account.</small></label>
+        <input id="sign-email" class="text-input" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" /></div>
+      <div class="field stack code-step" hidden><label for="sign-code">The code from the email</label>
+        <input id="sign-code" class="text-input code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" /></div>
+      <p class="form-error" role="alert"></p>
+      <div class="btn-row">
+        <button type="button" class="btn plain" data-act="back">Back</button>
+        <button type="submit" class="btn" data-act="go">Send me a code</button>
+      </div>
+      <button type="button" class="link code-step" data-act="again" hidden>Send a new code</button>
+    </form>
+  `);
+  const form = panel.querySelector('form')!;
+  const email = panel.querySelector<HTMLInputElement>('#sign-email')!;
+  const code = panel.querySelector<HTMLInputElement>('#sign-code')!;
+  const error = panel.querySelector<HTMLElement>('.form-error')!;
+  const go = panel.querySelector<HTMLButtonElement>('[data-act="go"]')!;
+  let asked = false;
+  let busy = false;
+
+  const attempt = async (job: () => Promise<void>) => {
+    if (busy) return;
+    busy = true;
+    go.disabled = true;
+    error.textContent = '';
+    try {
+      await job();
+    } catch (err) {
+      error.textContent = err instanceof Error ? err.message : 'Signing in did not work. Try again.';
+    }
+    busy = false;
+    go.disabled = false;
+  };
+  const request = () =>
+    attempt(async () => {
+      const address = email.value.trim();
+      if (!/^\S+@\S+\.\S+$/.test(address)) throw new Error('Type your email address first.');
+      await account.requestCode(address);
+      asked = true;
+      email.readOnly = true;
+      panel.querySelectorAll<HTMLElement>('.code-step').forEach((el) => (el.hidden = false));
+      go.textContent = 'Sign in';
+      code.value = '';
+      code.focus();
+    });
+  const confirm = () =>
+    attempt(async () => {
+      if (!/^\d{6}$/.test(code.value.trim())) throw new Error('Type the six digits from the email.');
+      signedIn(await account.confirmCode(code.value.trim()));
+      after();
+    });
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    sound.unlock();
+    void (asked ? confirm() : request());
+  });
+  on(panel, '[data-act="again"]', () => void request());
+  on(panel, '[data-act="back"]', () => showMenu());
+  email.focus();
+}
+
+function showAccount(): void {
+  if (!user) return showSignIn();
+  const panel = openPanel(`
+    <h2>Your account</h2>
+    <p>Signed in as <b>${esc(user.email)}</b>.</p>
+    <p class="sub" data-sync>${SYNC_TEXT[store.syncState]}</p>
+    <p class="sub">Saved in your account: settings, solitaire levels and best times, a game in progress, and your careers.</p>
+    <div class="btn-col">
+      <button class="btn plain" data-act="sync">Save and check for changes now</button>
+      <button class="btn plain" data-act="out">Sign out</button>
+      <button class="btn" data-act="back">Back</button>
+    </div>
+  `);
+  panel.dataset.screen = 'account';
+  on(panel, '[data-act="sync"]', () => void store.sync());
+  on(panel, '[data-act="out"]', () => void signOut());
+  on(panel, '[data-act="back"]', () => showMenu());
+}
+
+store.onState = (state) => {
+  overlay.querySelectorAll<HTMLElement>('[data-sync]').forEach((el) => (el.textContent = SYNC_TEXT[state]));
+  // A failed save with a working connection can mean the sign-in was ended somewhere else.
+  if (state === 'offline' && navigator.onLine && user) {
+    void account.stillSignedIn().then((ok) => {
+      if (!ok && user) void signOut();
+    });
+  }
+};
+store.onChange = (keys) => {
+  if (keys.includes(SETTINGS_KEY)) reloadSettings();
+  refreshScreen();
+};
 
 // ------------------------------------------------------------------ start up
 
@@ -894,7 +1178,14 @@ document.addEventListener('keydown', (e) => {
 
 window.addEventListener('pagehide', () => {
   if (solitaire.game) saveSolitaire(solitaire.game);
+  void store.flush();
 });
+window.addEventListener('online', () => void store.sync());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') void store.sync();
+  else void store.flush();
+});
+void store.sync();
 
 registerSW({ immediate: true });
 showHome();
