@@ -4,7 +4,9 @@ backend:
     build:
       commands:
         # Vite 7 and the Amplify backend tools need Node 20.19 or newer; the default build image can be older.
-        - nvm install 24
+        # nvm writes its download messages to the error stream, which the build log marks as warnings.
+        # --no-progress drops the progress bar, and 2>&1 puts the rest in the normal log.
+        - nvm install 24 --no-progress 2>&1
         - nvm use 24
         - node --version
         # Playwright is only used for local browser checks, so its browsers are not downloaded here.
