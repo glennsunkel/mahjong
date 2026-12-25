@@ -132,16 +132,49 @@ const greatWall = tidy([
   ...block(4, 5, 1.5, 4, 1),
 ]);
 
+const stones = tidy([
+  ...[0, 1.5, 3].flatMap((y) => [0, 3, 6, 9].flatMap((x) => block(0, x, y, 2, 1))),
+  ...block(1, 3.5, 1.5, 1, 1),
+  ...block(1, 6.5, 1.5, 1, 1),
+  ...block(1, 0.5, 0, 1, 1),
+  ...block(1, 9.5, 3, 1, 1),
+]);
+
+const cross = tidy([
+  ...block(0, 0, 2, 12, 4),
+  ...block(0, 4, 0, 4, 2),
+  ...block(0, 4, 6, 4, 2),
+  ...block(1, 1, 3, 10, 2),
+  ...block(1, 5, 1, 2, 2),
+  ...block(1, 5, 5, 2, 2),
+  ...block(2, 4, 3, 4, 2),
+]);
+
+const staircase = tidy([...block(0, 0, 0, 12, 6), ...block(1, 0, 0.5, 9, 5), ...block(2, 0, 1.5, 6, 3), ...block(3, 0, 1.5, 3, 3)]);
+
+const citadel = tidy([...block(0, 0, 0, 8, 8), ...block(1, 1, 1, 6, 6), ...block(2, 1, 1, 6, 6), ...block(3, 3, 2, 2, 4)]);
+
+/**
+ * The layouts in level order: level 1 first. Each level is harder than the one before,
+ * by more tiles, more layers, or fewer open tiles at the start.
+ */
 export const LAYOUTS: Layout[] = [
+  { id: 'stones', name: 'Stepping Stones', difficulty: 'easy', blurb: 'A few tiles, nearly all of them open.', slots: stones },
   { id: 'gardens', name: 'Four Gardens', difficulty: 'easy', blurb: 'Four small plots with plenty of open tiles.', slots: gardens },
-  { id: 'diamond', name: 'Diamond', difficulty: 'easy', blurb: 'Short rows, two layers.', slots: diamond },
+  { id: 'diamond', name: 'Diamond', difficulty: 'easy', blurb: 'Short rows on two layers.', slots: diamond },
   { id: 'pyramid', name: 'Pyramid', difficulty: 'medium', blurb: 'Three wide steps.', slots: pyramid },
+  { id: 'cross', name: 'Cross', difficulty: 'medium', blurb: 'Four arms that meet in a raised middle.', slots: cross },
   { id: 'butterfly', name: 'Butterfly', difficulty: 'medium', blurb: 'Two stacked wings and a narrow body.', slots: butterfly },
   { id: 'turtle', name: 'Turtle', difficulty: 'hard', blurb: 'The classic layout. All 144 tiles.', slots: turtle },
-  { id: 'fortress', name: 'Fortress', difficulty: 'hard', blurb: 'A walled yard with four towers.', slots: fortress },
+  { id: 'citadel', name: 'Citadel', difficulty: 'hard', blurb: 'A square keep with thick walls.', slots: citadel },
+  { id: 'staircase', name: 'Staircase', difficulty: 'hard', blurb: 'Steps that rise against one wall.', slots: staircase },
   { id: 'pagoda', name: 'Pagoda', difficulty: 'expert', blurb: 'Seven layers. Most tiles are buried.', slots: pagoda },
+  { id: 'fortress', name: 'Fortress', difficulty: 'expert', blurb: 'A walled yard with four towers.', slots: fortress },
   { id: 'greatwall', name: 'Great Wall', difficulty: 'expert', blurb: 'Long rows with very few open ends.', slots: greatWall },
 ];
 
 export const layoutById = (id: string): Layout | undefined => LAYOUTS.find((l) => l.id === id);
 export const layoutsFor = (d: Difficulty): Layout[] => LAYOUTS.filter((l) => l.difficulty === d);
+
+/** The level number of a layout, starting at 1. */
+export const levelOf = (layout: Layout): number => LAYOUTS.indexOf(layout) + 1;

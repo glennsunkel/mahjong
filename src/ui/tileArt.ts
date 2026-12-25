@@ -200,9 +200,18 @@ function characterFace(n: number): string {
   return glyph(NUMERAL_GLYPH[n - 1], 30, 21, n === 1 ? 26 : 30, INK) + glyph('萬', 30, 55, 38, R);
 }
 
+/** The flower tile (plum) or the season tile (spring). All four of each carry this one picture. */
+function bonusFace(ch: string, colour: string): string {
+  return (
+    `<rect x="6.5" y="7.5" width="47" height="65" rx="5" fill="none" stroke="${colour}" stroke-width="1.3" opacity=".55"/>` +
+    glyph(ch, 30, 40, 46, colour) +
+    [[12, 13], [48, 13], [12, 67], [48, 67]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2" fill="${colour}" opacity=".7"/>`).join('')
+  );
+}
+
 /**
  * Inner SVG for a solitaire tile face. Solitaire faces:
- * 0-8 dots, 9-17 bamboo, 18-26 characters, 27-30 winds, 31-33 dragons, 34-37 flowers, 38-41 seasons.
+ * 0-8 dots, 9-17 bamboo, 18-26 characters, 27-30 winds, 31-33 dragons, 34 flower, 38 season.
  */
 export function solitaireFaceMarkup(face: number, hints: boolean): string {
   if (face < 9) return faceMarkup(face, hints);
@@ -210,7 +219,7 @@ export function solitaireFaceMarkup(face: number, hints: boolean): string {
   if (face < 27) return characterFace(face - 17) + (hints ? corner(String(face - 17), 'rgba(27,34,48,.6)') : '');
   if (face < 31) return faceMarkup(EAST + face - 27, hints);
   if (face < 34) return faceMarkup(RED + face - 31, hints);
-  return faceMarkup(17 + face - 34, hints);
+  return face >= 38 ? bonusFace('春', B) : bonusFace('梅', R);
 }
 
 export function solitaireFaceSvg(face: number, hints: boolean): string {

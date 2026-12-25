@@ -6,16 +6,17 @@ const shots = process.argv[3];
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 const errors = [];
 const results = {};
-const LAYOUTS = [['easy', 'gardens'], ['easy', 'diamond'], ['medium', 'pyramid'], ['medium', 'butterfly'], ['hard', 'turtle'], ['hard', 'fortress'], ['expert', 'pagoda'], ['expert', 'greatwall']];
+const LAYOUTS = ['stones', 'gardens', 'diamond', 'pyramid', 'cross', 'butterfly', 'turtle', 'citadel', 'staircase', 'pagoda', 'fortress', 'greatwall'];
 
 for (const [name, w, h] of [['desktop', 1366, 768], ['phone', 390, 844], ['wide-phone', 844, 390]]) {
   const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 2, hasTouch: name !== 'desktop' });
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
-  page.on('console', (m) => m.type() === 'error' && errors.push(`${name}: ${m.text()}`));
+  // A headless browser has no sound card, and says so. That is not a fault in the game.
+  page.on('console', (m) => m.type() === 'error' && !m.text().includes('AudioContext encountered an error from the audio device') && errors.push(`${name}: ${m.text()}`));
   await page.goto(url);
   await page.evaluate(() => {
     localStorage.clear();
-    localStorage.setItem('mahjong3.settings', JSON.stringify({ muted: true }));
+    localStorage.setItem('mahjong3.settings', JSON.stringify({ muted: true, solCleared: 11 }));
   });
   await page.reload();
   await page.waitForSelector('[data-game="solitaire"]');
@@ -23,12 +24,11 @@ for (const [name, w, h] of [['desktop', 1366, 768], ['phone', 390, 844], ['wide-
   await page.click('[data-game="solitaire"]');
   if (shots) await page.screenshot({ path: `${shots}/${name}-1-menu.png` });
 
-  const deal = async (difficulty, id) => {
+  const deal = async (id) => {
     if (!(await page.$('[data-layout]'))) {
       if (await page.$('.overlay.open [data-act="new"]')) await page.click('[data-act="new"]');
       else await page.click('[data-btn="new"]');
     }
-    await page.click(`[data-seg="difficulty"] [data-value="${difficulty}"]`);
     await page.click(`[data-layout="${id}"]`);
     await page.waitForTimeout(1500);
   };
@@ -50,13 +50,12 @@ for (const [name, w, h] of [['desktop', 1366, 768], ['phone', 390, 844], ['wide-
     });
 
   const perLayout = {};
-  for (const [difficulty, id] of LAYOUTS) {
-    await deal(difficulty, id);
+  for (const id of LAYOUTS) {
+    await deal(id);
     perLayout[id] = await stats();
     if (shots) await page.screenshot({ path: `${shots}/${name}-layout-${id}.png` });
     if (id === 'turtle' && name === 'desktop') {
       await page.click('[data-btn="new"]');
-      await page.click('[data-seg="difficulty"] [data-value="hard"]');
       if (shots) await page.screenshot({ path: `${shots}/${name}-2-picker.png` });
       await page.click('[data-act="back"]');
       await page.click('[data-act="resume"]');
@@ -64,7 +63,7 @@ for (const [name, w, h] of [['desktop', 1366, 768], ['phone', 390, 844], ['wide-
   }
 
   // Select, hint, blocked tile.
-  await deal('hard', 'turtle');
+  await deal('turtle');
   const firstPair = await page.evaluate(() => window.__solitaire.game.pairs()[0]);
   await page.click(`.stile[data-i="${firstPair[0]}"]`, { force: true });
   const selected = await page.evaluate((i) => document.querySelector(`.stile[data-i="${i}"]`).classList.contains('selected'), firstPair[0]);
@@ -94,7 +93,7 @@ for (const [name, w, h] of [['desktop', 1366, 768], ['phone', 390, 844], ['wide-
   // Play badly until stuck, then shuffle.
   let stuck = null;
   for (let round = 0; round < 12 && !stuck; round++) {
-    await deal('hard', 'turtle');
+    await deal('turtle');
     for (let step = 0; step < 80; step++) {
       const pair = await page.evaluate(() => window.__solitaire.game.pairs()[0]);
       if (!pair) break;
@@ -115,7 +114,7 @@ for (const [name, w, h] of [['desktop', 1366, 768], ['phone', 390, 844], ['wide-
   }
 
   // Solve a board with its stored solution and check the win screen.
-  await deal('easy', 'diamond');
+  await deal('diamond');
   const solution = await page.evaluate(() => window.__solitaire.game.solution);
   for (const [a, b] of solution) {
     await page.click(`.stile[data-i="${a}"]`, { force: true });
@@ -136,9 +135,57 @@ for (const [name, w, h] of [['desktop', 1366, 768], ['phone', 390, 844], ['wide-
   results[name] = { perLayout, selected, hinted, afterBlocked, afterPair: afterPair.tiles, afterUndo: afterUndo.tiles, canContinue, continued, stuck, won, bestSaved: 'diamond' in best, threeMenu };
   await page.close();
 }
+// Progress: a new player has only level 1 open. Clearing it opens level 2.
+{
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 2 });
+  page.on('pageerror', (e) => errors.push(`levels: ${e.message}`));
+  await page.goto(url);
+  await page.evaluate(() => {
+    localStorage.clear();
+    localStorage.setItem('mahjong3.settings', JSON.stringify({ muted: true }));
+  });
+  await page.reload();
+  await page.click('[data-game="solitaire"]');
+  const playLabel = await page.textContent('[data-act="play"]');
+  await page.click('[data-act="new"]');
+  const openAtStart = await page.$$eval('[data-layout]:not([disabled])', (els) => els.map((e) => e.dataset.layout));
+  const lockedAtStart = await page.$$eval('[data-layout][disabled]', (els) => els.length);
+  if (shots) await page.screenshot({ path: `${shots}/levels-1-start.png` });
+  await page.click('[data-act="back"]');
+  await page.click('[data-act="play"]');
+  await page.waitForTimeout(1200);
+  const solve = async () => {
+    for (const [a, b] of await page.evaluate(() => window.__solitaire.game.solution)) {
+      await page.click(`.stile[data-i="${a}"]`, { force: true });
+      await page.click(`.stile[data-i="${b}"]`, { force: true });
+    }
+    await page.waitForSelector('.win-stats', { timeout: 5000 });
+  };
+  const first = await page.evaluate(() => window.__solitaire.game.layout.id);
+  // Only tiles with the same picture may leave together.
+  const samePicture = await page.evaluate(() => {
+    const g = window.__solitaire.game;
+    return g.pairs().every(([a, b]) => document.querySelector(`.stile[data-i="${a}"] svg`).innerHTML === document.querySelector(`.stile[data-i="${b}"] svg`).innerHTML);
+  });
+  await solve();
+  if (shots) await page.screenshot({ path: `${shots}/levels-2-win.png` });
+  await page.click('[data-act="next"]');
+  await page.waitForTimeout(1200);
+  const second = await page.evaluate(() => window.__solitaire.game.layout.id);
+  const label = await page.textContent('.sol-label');
+  await page.click('[data-btn="new"]');
+  const openAfter = await page.$$eval('[data-layout]:not([disabled])', (els) => els.length);
+  if (shots) await page.screenshot({ path: `${shots}/levels-3-after.png` });
+  results.levels = { playLabel, openAtStart, lockedAtStart, first, samePicture, second, label, openAfter };
+  await page.close();
+}
 await browser.close();
 console.log(JSON.stringify(results, null, 1));
+console.log(JSON.stringify(results.levels));
 let ok = errors.length === 0;
+const lv = results.levels;
+delete results.levels;
+ok &&= lv.openAtStart.join() === 'stones' && lv.lockedAtStart === 11 && lv.first === 'stones' && lv.samePicture && lv.second === 'gardens' && lv.openAfter === 2;
 for (const r of Object.values(results)) {
   for (const s of Object.values(r.perLayout)) ok &&= s.fits && s.tiles === s.onBoard && s.tiles === s.shownTiles && s.pairs === s.shownPairs && s.pairs > 0;
   ok &&= r.selected && r.hinted === 2 && r.afterBlocked === 144 && r.afterPair === 142 && r.afterUndo === 144 && r.canContinue && r.continued === 142 && r.won && r.bestSaved && r.threeMenu;

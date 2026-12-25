@@ -7,8 +7,12 @@
  *  18-26 characters 1-9
  *  27-30 winds East, South, West, North
  *  31-33 dragons Red, Green, White
- *  34-37 flowers
- *  38-41 seasons
+ *  34    flower
+ *  38    season
+ *
+ * The four flowers all carry the same picture, and so do the four seasons,
+ * so two tiles match exactly when they look the same.
+ * Faces 35-37 and 39-41 are older pictures. A saved game that holds them is changed to 34 and 38.
  */
 import { shuffle, type Rng } from '../engine/tiles';
 import type { Layout, Slot } from './layouts';
@@ -18,7 +22,7 @@ export const SEASON_START = 38;
 export const FACE_COUNT = 42;
 export const FULL_SET = 144;
 
-/** Two tiles match when their keys are equal. All flowers share one key, and so do all seasons. */
+/** Two tiles match when their keys are equal. Each key is one picture. */
 export function matchKey(face: number): number {
   if (face >= SEASON_START) return SEASON_START;
   if (face >= FLOWER_START) return FLOWER_START;
@@ -27,12 +31,11 @@ export function matchKey(face: number): number {
 
 const SUIT_NAMES = ['Dots', 'Bamboo', 'Characters'];
 const HONOUR_NAMES = ['East', 'South', 'West', 'North', 'Red Dragon', 'Green Dragon', 'White Dragon'];
-const BONUS_NAMES = ['Plum', 'Orchid', 'Chrysanthemum', 'Bamboo flower', 'Spring', 'Summer', 'Autumn', 'Winter'];
 
 export function faceName(face: number): string {
   if (face < 27) return `${(face % 9) + 1} ${SUIT_NAMES[Math.floor(face / 9)]}`;
   if (face < FLOWER_START) return HONOUR_NAMES[face - 27];
-  return BONUS_NAMES[face - FLOWER_START];
+  return face >= SEASON_START ? 'Season' : 'Flower';
 }
 
 /** For every place: the places that lie on it, and its neighbours to the left and right on the same layer. */
@@ -105,7 +108,7 @@ export function choosePairs(count: number, rng: Rng): [number, number][] {
   if (count % 2 !== 0 || count > FULL_SET) throw new Error(`A board needs an even number of tiles, at most ${FULL_SET}`);
   const kinds: [number, number, number, number][] = [];
   for (let f = 0; f < FLOWER_START; f++) kinds.push([f, f, f, f]);
-  kinds.push([34, 35, 36, 37], [38, 39, 40, 41]);
+  kinds.push([FLOWER_START, FLOWER_START, FLOWER_START, FLOWER_START], [SEASON_START, SEASON_START, SEASON_START, SEASON_START]);
   shuffle(kinds, rng);
   const pairs: [number, number][] = [];
   for (const k of kinds) {
@@ -176,10 +179,10 @@ export class SolitaireGame {
   static restore(layout: Layout, saved: SavedGame): SolitaireGame | null {
     const n = layout.slots.length;
     if (saved.layoutId !== layout.id || saved.faces?.length !== n || saved.initialFaces?.length !== n || saved.alive?.length !== n) return null;
-    const game = new SolitaireGame(layout, saved.initialFaces);
-    game.faces = saved.faces.slice();
+    const game = new SolitaireGame(layout, saved.initialFaces.map(matchKey));
+    game.faces = saved.faces.map(matchKey);
     game.alive = saved.alive.slice();
-    game.history = saved.history ?? [];
+    game.history = (saved.history ?? []).map((step) => (step.type === 'shuffle' ? { type: 'shuffle', faces: step.faces.map(matchKey) } : step));
     game.moves = saved.moves ?? 0;
     game.shuffles = saved.shuffles ?? 0;
     game.hints = saved.hints ?? 0;

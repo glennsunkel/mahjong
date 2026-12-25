@@ -1,7 +1,7 @@
 import type { Sound } from '../ui/audio';
 import { solitaireFaceSvg } from '../ui/tileArt';
 import { faceName, type SolitaireGame } from './engine';
-import { DIFFICULTY_LABEL } from './layouts';
+import { DIFFICULTY_LABEL, levelOf } from './layouts';
 
 /** Tile size and grid, in board pixels before the board is scaled to fit. */
 const TILE_W = 60;
@@ -74,7 +74,7 @@ export class SolitaireView {
         <button class="sol-btn" data-btn="undo" title="Take back the last move (U)">${ICONS.undo}<span>Undo</span></button>
         <button class="sol-btn" data-btn="shuffle" title="Mix the tiles when no pair is left">${ICONS.shuffle}<span>Shuffle</span></button>
         <button class="sol-btn" data-btn="restart" title="Start this board again">${ICONS.restart}<span>Restart</span></button>
-        <button class="sol-btn" data-btn="new" title="Start a new game">${ICONS.fresh}<span>New</span></button>
+        <button class="sol-btn" data-btn="new" title="Choose a level">${ICONS.fresh}<span>Levels</span></button>
       </div>`;
     this.stage = root.querySelector('.sol-stage')!;
     this.board = root.querySelector('.sol-board')!;
@@ -115,7 +115,7 @@ export class SolitaireView {
     this.hintIndex = 0;
     this.started = game.elapsedMs > 0 || game.moves > 0;
     this.noteText = '';
-    this.label.innerHTML = `<b>${game.layout.name}</b><span class="wide-only"> · ${DIFFICULTY_LABEL[game.layout.difficulty]}</span>`;
+    this.label.innerHTML = `<b>Level ${levelOf(game.layout)}</b> · ${game.layout.name}<span class="wide-only"> · ${DIFFICULTY_LABEL[game.layout.difficulty]}</span>`;
     this.build(deal);
     this.fit();
     this.refresh();

@@ -1,13 +1,42 @@
 import { describe, expect, it } from 'vitest';
 import { seededRng } from '../src/engine/tiles';
 import { FULL_SET, SolitaireGame, buildTopology, choosePairs, findRemovalOrder, isFree, matchKey } from '../src/solitaire/engine';
-import { DIFFICULTIES, LAYOUTS, layoutById, layoutsFor, type Layout } from '../src/solitaire/layouts';
+import { DIFFICULTIES, LAYOUTS, layoutById, layoutsFor, levelOf, type Layout } from '../src/solitaire/layouts';
 
 const custom = (slots: [number, number, number][]): Layout => ({ id: 'test', name: 'Test', difficulty: 'easy', blurb: '', slots: slots.map(([x, y, z]) => ({ x, y, z })) });
 
 describe('solitaire layouts', () => {
   it('offers at least two layouts for every difficulty', () => {
     for (const d of DIFFICULTIES) expect(layoutsFor(d).length).toBeGreaterThanOrEqual(2);
+  });
+  it('orders the levels from easy to expert', () => {
+    const tiers = LAYOUTS.map((l) => DIFFICULTIES.indexOf(l.difficulty));
+    expect(tiers[0]).toBe(0);
+    expect(tiers[tiers.length - 1]).toBe(DIFFICULTIES.length - 1);
+    for (let i = 1; i < tiers.length; i++) expect(tiers[i]).toBeGreaterThanOrEqual(tiers[i - 1]);
+    expect(levelOf(LAYOUTS[0])).toBe(1);
+    expect(LAYOUTS[0].slots.length).toBe(Math.min(...LAYOUTS.map((l) => l.slots.length)));
+  });
+  it('makes later levels harder to clear by careless play', () => {
+    // Share of boards cleared when every move is picked at random.
+    const cleared = (layout: Layout) => {
+      let wins = 0;
+      for (let seed = 1; seed <= 120; seed++) {
+        const rng = seededRng(seed * 7919);
+        const game = SolitaireGame.deal(layout, rng);
+        for (let p = game.pairs(); p.length > 0; p = game.pairs()) game.remove(...p[Math.floor(rng() * p.length)]);
+        if (game.solved) wins++;
+      }
+      return wins / 120;
+    };
+    const tier = (d: (typeof DIFFICULTIES)[number]) => {
+      const rates = layoutsFor(d).map(cleared);
+      return rates.reduce((a, b) => a + b, 0) / rates.length;
+    };
+    const [easy, medium, hard, expert] = DIFFICULTIES.map(tier);
+    expect(easy).toBeGreaterThan(medium);
+    expect(medium).toBeGreaterThan(hard);
+    expect(hard).toBeGreaterThan(expert);
   });
   it('has the classic Turtle with 144 tiles on five layers', () => {
     const turtle = layoutById('turtle')!;
@@ -63,24 +92,38 @@ describe('solitaire free rule', () => {
 });
 
 describe('solitaire tiles', () => {
-  it('matches any flower with any flower and any season with any season', () => {
-    expect(matchKey(34)).toBe(matchKey(37));
-    expect(matchKey(38)).toBe(matchKey(41));
-    expect(matchKey(37)).not.toBe(matchKey(38));
+  it('matches only tiles with the same picture', () => {
+    for (const layout of LAYOUTS) {
+      const game = SolitaireGame.deal(layout, seededRng(5));
+      for (const [a, b] of game.solution) expect(game.faces[a]).toBe(game.faces[b]);
+      for (let a = 0; a < game.faces.length; a++) for (let b = a + 1; b < game.faces.length; b++) expect(game.matches(a, b)).toBe(game.faces[a] === game.faces[b]);
+    }
     expect(matchKey(0)).not.toBe(matchKey(9));
+    expect(matchKey(34)).not.toBe(matchKey(38));
+  });
+  it('gives a saved game with the older flower and season pictures one picture each', () => {
+    const layout = layoutById('stones')!;
+    const saved = JSON.parse(JSON.stringify(SolitaireGame.deal(layout, seededRng(2))));
+    saved.faces[0] = saved.initialFaces[0] = 36;
+    saved.faces[1] = saved.initialFaces[1] = 41;
+    const game = SolitaireGame.restore(layout, saved)!;
+    expect([game.faces[0], game.faces[1], game.initialFaces[0], game.initialFaces[1]]).toEqual([34, 38, 34, 38]);
   });
   it('uses the whole 144-tile set on a full board', () => {
     const faces = choosePairs(144, seededRng(1)).flat();
     const counts = new Map<number, number>();
     faces.forEach((f) => counts.set(f, (counts.get(f) ?? 0) + 1));
     for (let f = 0; f < 34; f++) expect(counts.get(f)).toBe(4);
-    for (let f = 34; f < 42; f++) expect(counts.get(f)).toBe(1);
+    // Four flowers with one picture, and four seasons with one picture.
+    expect(counts.get(34)).toBe(4);
+    expect(counts.get(38)).toBe(4);
+    expect(counts.size).toBe(36);
   });
   it('gives every tile on a small board a partner', () => {
     for (const n of [40, 52, 106]) {
       const pairs = choosePairs(n, seededRng(n));
       expect(pairs).toHaveLength(n / 2);
-      for (const [a, b] of pairs) expect(matchKey(a)).toBe(matchKey(b));
+      for (const [a, b] of pairs) expect(a).toBe(b);
     }
   });
 });
@@ -192,6 +235,7 @@ describe('solitaire game', () => {
       }
       return sum / 30;
     };
+    expect(average('stones')).toBeGreaterThan(average('turtle'));
     expect(average('gardens')).toBeGreaterThan(average('turtle'));
     expect(average('turtle')).toBeGreaterThan(average('greatwall'));
   });

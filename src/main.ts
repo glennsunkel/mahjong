@@ -18,7 +18,7 @@ import { Sound } from './ui/audio';
 import { TableView } from './ui/table';
 import { miniTile, solitaireMiniTile } from './ui/tileArt';
 import { SolitaireGame, type SavedGame } from './solitaire/engine';
-import { DIFFICULTIES, DIFFICULTY_LABEL, LAYOUTS, layoutById, layoutsFor, type Difficulty, type Layout } from './solitaire/layouts';
+import { DIFFICULTY_LABEL, LAYOUTS, layoutById, levelOf, type Layout } from './solitaire/layouts';
 import { SolitaireView, formatTime } from './solitaire/view';
 
 interface Settings {
@@ -43,6 +43,8 @@ interface Settings {
   solLayout: string;
   /** Solitaire: shade the tiles that cannot be picked. */
   solShade: boolean;
+  /** Solitaire: how many levels have been cleared in order. The next level after these is open. */
+  solCleared: number;
 }
 
 type GameMode = 'three' | 'solitaire';
@@ -51,7 +53,7 @@ interface Best {
   moves: number;
 }
 
-const DEFAULTS: Settings = { skills: ['skilled', 'skilled'], minTai: 3, rounds: 1, speed: 1, volume: 0.8, muted: false, voice: true, hints: false, manualDraw: true, autoBonus: false, showScoring: true, currency: 'RM', stake: 0.1, solLayout: 'turtle', solShade: true };
+const DEFAULTS: Settings = { skills: ['skilled', 'skilled'], minTai: 3, rounds: 1, speed: 1, volume: 0.8, muted: false, voice: true, hints: false, manualDraw: true, autoBonus: false, showScoring: true, currency: 'RM', stake: 0.1, solLayout: 'stones', solShade: true, solCleared: 0 };
 const SETTINGS_KEY = 'mahjong3.settings';
 const MATCH_KEY = 'mahjong3.match';
 const SOL_GAME_KEY = 'mahjong3.solitaire.game';
@@ -364,12 +366,8 @@ function layoutPreview(layout: Layout): string {
   return `<svg viewBox="-1 -1 ${(maxX + 2) * 3 + maxZ * 1.2 + 2} ${(maxY + 2) * 4 + maxZ * 1.2 + 2}" aria-hidden="true">${rects}</svg>`;
 }
 
-const DIFFICULTY_NOTE: Record<Difficulty, string> = {
-  easy: 'Few tiles, two layers, and many open pairs.',
-  medium: 'Larger boards with more tiles lying on each other.',
-  hard: 'All 144 tiles on several layers, with fewer open tiles.',
-  expert: 'All 144 tiles, deeply stacked. Plan the order in which you take tiles.',
-};
+/** The highest level the player may start: one past the levels cleared. */
+const openLevel = (): number => Math.min(LAYOUTS.length, Math.max(0, Math.floor(settings.solCleared) || 0) + 1);
 
 function showSolitaireMenu(): void {
   const game = solitaire.game;
@@ -379,12 +377,13 @@ function showSolitaireMenu(): void {
     <div class="logo">
       <div class="logo-tiles">${solitaireMiniTile(9, false)}${solitaireMiniTile(22, false)}${solitaireMiniTile(9, false)}</div>
       <h1>Mahjong Solitaire</h1>
-      <p class="sub">Match pairs of open tiles until the board is empty</p>
+      <p class="sub">Match pairs of open tiles until the board is empty · ${LAYOUTS.length} levels, from easy to expert</p>
     </div>
     <div class="btn-col">
       ${inGame ? `<button class="btn green" data-act="resume">Back to the board</button>` : ''}
       ${resumable ? `<button class="btn green" data-act="continue">Continue game</button>` : ''}
-      <button class="btn${inGame ? ' plain' : ''}" data-act="new">New game</button>
+      <button class="btn${inGame || resumable ? ' plain' : ''}" data-act="play">Play level ${openLevel()} · ${LAYOUTS[openLevel() - 1].name}</button>
+      <button class="btn plain" data-act="new">All levels</button>
       ${inGame ? `<button class="btn plain" data-act="restart">Restart this board</button>` : ''}
       <button class="btn plain" data-act="settings">Settings</button>
       <button class="btn plain" data-act="rules">How to play</button>
@@ -400,8 +399,11 @@ function showSolitaireMenu(): void {
         closePanel();
         solitaire.show(savedSolitaire()!, false);
         break;
+      case 'play':
+        startSolitaire(LAYOUTS[openLevel() - 1]);
+        break;
       case 'new':
-        showLayoutPicker();
+        showLevels();
         break;
       case 'restart':
         confirmRestart();
@@ -419,38 +421,37 @@ function showSolitaireMenu(): void {
   });
 }
 
-function showLayoutPicker(difficulty?: Difficulty): void {
-  const current = layoutById(settings.solLayout) ?? LAYOUTS[0];
-  const shown = difficulty ?? current.difficulty;
+function showLevels(): void {
   const best = bestResults();
-  const inGame = solitaire.game !== null && !solitaire.game.solved && solitaire.game.moves > 0;
+  const open = openLevel();
+  const playing = solitaire.game !== null && !solitaire.game.solved ? solitaire.game : null;
   const panel = openPanel(
     `
-    <h2>New game</h2>
-    <p class="sub">${inGame ? 'Starting a new game ends the game on the board. ' : ''}Every board that is dealt can be solved.</p>
-    <div class="diff-row">${seg('difficulty', DIFFICULTIES.map((d) => [d, DIFFICULTY_LABEL[d]] as [string, string]), shown)}</div>
-    <p class="sub diff-note">${DIFFICULTY_NOTE[shown]}</p>
-    <div class="layout-cards">
-      ${layoutsFor(shown)
-        .map((l) => {
-          const layers = Math.max(...l.slots.map((s) => s.z)) + 1;
-          const b = best[l.id];
-          return `<button class="layout-card${l.id === current.id ? ' current' : ''}" data-layout="${l.id}">
+    <h2>Levels</h2>
+    <p class="sub">Clear a level to open the next one. Each level is harder than the one before. ${playing && playing.moves > 0 ? 'Starting a level ends the game on the board.' : 'Every board that is dealt can be solved.'}</p>
+    <div class="layout-cards levels">
+      ${LAYOUTS.map((l, i) => {
+        const level = i + 1;
+        const locked = level > open;
+        const layers = Math.max(...l.slots.map((s) => s.z)) + 1;
+        const b = best[l.id];
+        const state = locked ? `<span class="lock">Clear level ${level - 1} first</span>` : b ? `<span class="best">Best ${formatTime(b.timeMs)} · ${b.moves} moves</span>` : level === open ? `<span class="best">Next to play</span>` : '';
+        return `<button class="layout-card${level === open ? ' current' : ''}${locked ? ' locked' : ''}" data-layout="${l.id}" ${locked ? 'disabled' : ''}>
+            <em class="level-no">Level ${level} · ${DIFFICULTY_LABEL[l.difficulty]}</em>
             ${layoutPreview(l)}
             <b>${l.name}</b>
-            <span>${l.slots.length} tiles · ${layers} layers<br>${l.blurb}</span>
-            ${b ? `<span class="best">Best ${formatTime(b.timeMs)} · ${b.moves} moves</span>` : ''}
+            <span>${l.slots.length} tiles · ${layers} layers</span>
+            ${state}
           </button>`;
-        })
-        .join('')}
+      }).join('')}
     </div>
     <div class="btn-row"><button class="btn plain" data-act="back">Back</button></div>
   `,
     true,
   );
-  on(panel, '.seg button', (el) => showLayoutPicker(el.dataset.value as Difficulty));
-  on(panel, '[data-layout]', (el) => startSolitaire(layoutById(el.dataset.layout!)!));
+  on(panel, '[data-layout]:not([disabled])', (el) => startSolitaire(layoutById(el.dataset.layout!)!));
   on(panel, '[data-act="back"]', () => showMenu());
+  panel.querySelector('.layout-card.current')?.scrollIntoView({ block: 'center' });
 }
 
 function confirmRestart(): void {
@@ -524,9 +525,13 @@ function showSolitaireRules(): void {
     <h3>The 144 tiles</h3>
     <p>Dots, bamboo and characters, 1 to 9. There are four of each tile.</p>${gallery(range(0, 8))}${gallery(range(9, 17))}${gallery(range(18, 26))}
     <p>Winds and dragons, four of each.</p>${gallery(range(27, 33))}
-    <p>Four flowers. Any flower matches any other flower.</p>${gallery(range(34, 37))}
-    <p>Four seasons. Any season matches any other season.</p>${gallery(range(38, 41))}
-    <p>Smaller boards use fewer kinds of tile.</p>
+    <p>The flower and the season, four of each.</p>${gallery([34, 38])}
+    <p>Two tiles match when they show the same picture. Smaller boards use fewer kinds of tile.</p>
+    <h3>Levels</h3>
+    <ul>
+      <li>There are ${LAYOUTS.length} levels. Level 1 is small and open. Later levels have more tiles, more layers and fewer open tiles.</li>
+      <li>Clearing a level opens the next one. You can play any open level again.</li>
+    </ul>
     <h3>Winning and getting stuck</h3>
     <ul>
       <li>You win when the board is empty.</li>
@@ -553,12 +558,20 @@ function showSolitaireWin(game: SolitaireGame): void {
     best[game.layout.id] = { timeMs: time, moves: game.moves };
     save(SOL_BEST_KEY, best);
   }
+  const level = levelOf(game.layout);
+  const opened = level > settings.solCleared;
+  if (opened) {
+    settings.solCleared = level;
+    save(SETTINGS_KEY, settings);
+  }
   saveSolitaire(game);
   sound.coins();
+  const next = LAYOUTS[level] as Layout | undefined;
   const helped = [game.hints > 0 ? `${game.hints} ${game.hints === 1 ? 'hint' : 'hints'}` : '', game.shuffles > 0 ? `${game.shuffles} ${game.shuffles === 1 ? 'shuffle' : 'shuffles'}` : ''].filter(Boolean).join(' and ');
+  const progress = !next ? 'That was the last level. You have cleared them all.' : opened ? `Level ${level + 1} is now open: ${next.name}, ${DIFFICULTY_LABEL[next.difficulty].toLowerCase()}, ${next.slots.length} tiles.` : '';
   const panel = openPanel(`
     <div class="logo">
-      <h1>Board cleared</h1>
+      <h1>Level ${level} cleared</h1>
       <p class="sub">${game.layout.name} · ${DIFFICULTY_LABEL[game.layout.difficulty]}${helped ? ` · with ${helped}` : ''}</p>
     </div>
     <div class="win-stats">
@@ -566,20 +579,23 @@ function showSolitaireWin(game: SolitaireGame): void {
       <div><small>Moves</small><b>${game.moves}</b></div>
       <div><small>Tiles</small><b>${game.slots.length}</b></div>
     </div>
-    <p class="sub win-best${record ? ' record' : ''}">${record ? (old ? `New best time. The old one was ${formatTime(old.timeMs)}.` : 'Your first win on this layout.') : `Best time on this layout: ${formatTime(old.timeMs)}`}</p>
+    <p class="sub win-best${record ? ' record' : ''}">${record ? (old ? `New best time. The old one was ${formatTime(old.timeMs)}.` : 'Your first win on this level.') : `Best time on this level: ${formatTime(old.timeMs)}`}</p>
+    ${progress ? `<p class="sub win-best">${progress}</p>` : ''}
     <div class="btn-row">
-      <button class="btn" data-act="again">Play ${game.layout.name} again</button>
-      <button class="btn plain" data-act="pick">Choose a layout</button>
+      ${next ? `<button class="btn" data-act="next">Next level</button>` : ''}
+      <button class="btn plain" data-act="again">Play again</button>
+      <button class="btn plain" data-act="pick">All levels</button>
     </div>
   `);
+  on(panel, '[data-act="next"]', () => startSolitaire(next!));
   on(panel, '[data-act="again"]', () => startSolitaire(game.layout));
-  on(panel, '[data-act="pick"]', () => showLayoutPicker());
+  on(panel, '[data-act="pick"]', () => showLevels());
 }
 
 solitaire.onChange = saveSolitaire;
 solitaire.onWin = showSolitaireWin;
 solitaire.onRestart = confirmRestart;
-solitaire.onNew = () => showLayoutPicker();
+solitaire.onNew = () => showLevels();
 
 function showRules(): void {
   const gallery = (kinds: number[]) => `<div class="gallery">${kinds.map((k) => miniTile(k, false)).join('')}</div>`;
