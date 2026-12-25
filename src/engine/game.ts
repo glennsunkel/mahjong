@@ -33,12 +33,25 @@ export interface HandState {
   lastDiscard: { tile: Tile; from: number } | null;
 }
 
-export type TurnAction = { type: 'discard'; tileId: number } | { type: 'win' } | { type: 'kong'; kind: number };
+export type TurnAction =
+  | { type: 'discard'; tileId: number }
+  | { type: 'win' }
+  | { type: 'kong'; kind: number }
+  | { type: 'swap'; meld: number; kind: number };
+
+/** A joker in one of the player's sets on the table that a hand tile of `kind` can replace. */
+export interface JokerSwap {
+  /** Index of the set in the player's melds. */
+  meld: number;
+  kind: number;
+}
 
 export interface TurnOptions {
   canWin: boolean;
   /** Kinds the player may declare a kong of. */
   kongs: number[];
+  /** Jokers on the table the player may take back, by putting the real tile in their place. */
+  swaps: JokerSwap[];
 }
 
 export type ClaimAction =
@@ -83,6 +96,7 @@ export type GameEvent =
   | { type: 'discard'; seat: number; tile: Tile }
   | { type: 'claim'; seat: number; from: number; call: 'chow' | 'pong' | 'kong' }
   | { type: 'kong'; seat: number; concealed: boolean }
+  | { type: 'swap'; seat: number; kind: number }
   | { type: 'win'; result: HandResult }
   | { type: 'exhausted' };
 
@@ -142,9 +156,33 @@ export function kongOptions(p: PlayerState): number[] {
   const kinds: number[] = [];
   counts.forEach((c, k) => {
     if (c === 4) kinds.push(k);
-    else if (c >= 1 && p.melds.some((m) => m.type === 'pong' && meldKind(m) === k)) kinds.push(k);
+    // A kong cannot hold a joker, so a pong made with a joker cannot grow into a kong.
+    else if (c >= 1 && p.melds.some((m) => m.type === 'pong' && meldKind(m) === k && !hasJoker(m))) kinds.push(k);
   });
   return kinds;
+}
+
+const hasJoker = (m: TableMeld) => m.tiles.some((t) => t.kind === JOKER);
+
+/** The tiles that could take the place of a joker in the set: the pong's tile, or any tile that completes the chow. */
+export function jokerStandsFor(m: TableMeld): number[] {
+  if (!hasJoker(m)) return [];
+  const real = m.tiles.filter((t) => t.kind !== JOKER).map((t) => t.kind);
+  if (m.type !== 'chow') return [meldKind(m)];
+  const lo = Math.min(...real);
+  const hi = Math.max(...real);
+  const kinds: number[] = [];
+  for (let k = Math.max(0, hi - 2); k <= Math.min(8, lo + 2); k++) if (!real.includes(k)) kinds.push(k);
+  return kinds;
+}
+
+/** Jokers in the player's sets on the table that a tile in the hand can replace. */
+export function swapOptions(p: PlayerState): JokerSwap[] {
+  const out: JokerSwap[] = [];
+  p.melds.forEach((m, meld) => {
+    for (const kind of jokerStandsFor(m)) if (p.hand.some((t) => t.kind === kind)) out.push({ meld, kind });
+  });
+  return out;
 }
 
 export function chowOptions(hand: Tile[], discard: Tile): [Tile, Tile][] {
@@ -179,7 +217,8 @@ export function claimOptions(state: HandState, seat: number, tile: Tile, from: n
   // A joker can stand in for a missing tile, but at least one matching tile must come from the hand.
   const pick = (n: number) => (claimable && same.length >= 1 && same.length + jokers.length >= n ? [...same, ...jokers].slice(0, n) : []);
   const pongTiles = pick(2);
-  const kongTiles = wallLeft ? pick(3) : [];
+  // A kong cannot hold a joker: it needs three real matching tiles.
+  const kongTiles = claimable && wallLeft && same.length >= 3 ? same.slice(0, 3) : [];
   const score = claimable ? evaluateWin(state, seat, tile, false, false) : null;
   return {
     tile,
@@ -314,6 +353,7 @@ export async function playHand(cfg: HandConfig): Promise<{ state: HandState; res
       const options: TurnOptions = {
         canWin: !!score && score.tai >= state.minTai,
         kongs: wall.length > 0 ? kongOptions(p) : [],
+        swaps: swapOptions(p),
       };
       const action = await cfg.agents[seat].chooseTurn(state, seat, options);
 
@@ -321,9 +361,27 @@ export async function playHand(cfg: HandConfig): Promise<{ state: HandState; res
         return finish(seat, null, score, state.drawnId);
       }
 
+      if (action.type === 'swap') {
+        const swap = options.swaps.find((s) => s.meld === action.meld && s.kind === action.kind);
+        if (swap) {
+          // The real tile goes into the set and the joker comes back to the hand.
+          const set = p.melds[swap.meld];
+          const real = p.hand.find((t) => t.kind === swap.kind)!;
+          const at = set.tiles.findIndex((t) => t.kind === JOKER);
+          const joker = set.tiles[at];
+          set.tiles[at] = real;
+          p.hand[p.hand.indexOf(real)] = joker;
+          if (set.type === 'chow') sortTiles(set.tiles);
+          if (state.drawnId === real.id) state.drawnId = null;
+          sortTiles(p.hand);
+          await emit({ type: 'swap', seat, kind: swap.kind });
+          continue;
+        }
+      }
+
       if (action.type === 'kong' && options.kongs.includes(action.kind)) {
         const k = action.kind;
-        const added = p.melds.find((m) => m.type === 'pong' && meldKind(m) === k);
+        const added = p.melds.find((m) => m.type === 'pong' && meldKind(m) === k && !hasJoker(m));
         if (added) {
           const idx = p.hand.findIndex((t) => t.kind === k);
           added.tiles.push(...p.hand.splice(idx, 1));

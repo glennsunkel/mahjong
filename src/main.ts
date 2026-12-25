@@ -71,6 +71,8 @@ function money(points: number, signed = false): string {
 }
 const sound = new Sound();
 const table = new TableView(document.getElementById('table')!, sound);
+// Only on the local development server: lets the browser check scripts set up a table. Left out of the built site.
+if (import.meta.env.DEV) (window as unknown as { __table: TableView }).__table = table;
 const overlay = document.getElementById('overlay')!;
 const soundBtn = document.getElementById('btn-sound')!;
 const menuBtn = document.getElementById('btn-menu')!;
@@ -266,7 +268,9 @@ function showRules(): void {
       <li>Pong and kong can be claimed from any player's discard.</li>
       <li>Chow can be claimed only from the player before you. Chows exist only in dots.</li>
       <li>A winning hand is four sets and one pair, worth at least the minimum tai.</li>
-      <li>A joker can fill one missing tile when you claim a pong, kong or chow. You need at least one real matching tile in your hand. A joker shown in a set on the table still costs the “No joker” tai.</li>
+      <li>A joker can fill a missing tile when you claim a pong or a chow. You need at least one real matching tile in your hand. A kong cannot hold a joker.</li>
+      <li>If you later hold the tile your joker on the table stands for, you can swap them on your turn and take the joker back into your hand.</li>
+      <li>A joker shown in a set on the table still costs the “No joker” tai.</li>
       <li>A discarded joker cannot be claimed.</li>
       <li>If two players can win on the same discard, the player next in turn order wins.</li>
       <li>The hand is a draw when the wall is empty.</li>

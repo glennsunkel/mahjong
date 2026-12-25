@@ -179,6 +179,8 @@ export function createBot(skill: Skill, rng: Rng): Agent {
   return {
     chooseTurn(state: HandState, seat: number, options: TurnOptions): TurnAction {
       if (options.canWin) return { type: 'win' };
+      // Taking a joker back is always worth it: a joker in the hand can stand for any tile.
+      if (options.swaps.length > 0) return { type: 'swap', meld: options.swaps[0].meld, kind: options.swaps[0].kind };
       const p = state.players[seat];
       if (options.kongs.length > 0) {
         const { counts, jokers } = countKinds(p.hand);
@@ -230,10 +232,9 @@ export function createBot(skill: Skill, rng: Rng): Agent {
       const taiAllows = taiAfterOpening + slack >= state.minTai;
 
       if (options.canKong && taiAllows) {
-        const real = options.kongTiles.filter((t) => t.kind !== JOKER).length;
-        counts[kind] -= real;
-        const after = shanten(counts, jokers - (3 - real), setsNeeded - 1);
-        counts[kind] += real;
+        counts[kind] -= 3;
+        const after = shanten(counts, jokers, setsNeeded - 1);
+        counts[kind] += 3;
         if (after <= before) return { type: 'kong' };
       }
       if (options.canPong && taiAllows) {

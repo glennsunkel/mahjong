@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decompose, isComplete, shanten } from '../src/engine/hand';
 import { scoreHand, basePoints } from '../src/engine/scoring';
-import { advanceMatch, chowOptions, claimOptions, evaluateWin, newMatch, playHand, type Agent, type GameEvent, type HandResult, type HandState } from '../src/engine/game';
+import { advanceMatch, chowOptions, claimOptions, evaluateWin, jokerStandsFor, kongOptions, newMatch, swapOptions, playHand, type Agent, type GameEvent, type HandResult, type HandState } from '../src/engine/game';
 import { createBot, type Skill } from '../src/engine/bot';
 import { EAST, GREEN, JOKER, NORTH, RED, SOUTH, TOTAL_TILES, WHITE, buildTiles, isBonus, seededRng, type Tile } from '../src/engine/tiles';
 
@@ -198,7 +198,8 @@ describe('joker in a claimed set', () => {
     const state = tableWith([RED, RED, JOKER, 1, 2, 3, 4, 5, 6, 7, 8, EAST, SOUTH]);
     const options = claimOptions(state, 1, { id: 99, kind: RED }, 0);
     expect(options.pongTiles.map((t) => t.kind)).toEqual([RED, RED]);
-    expect(options.kongTiles.map((t) => t.kind)).toEqual([RED, RED, JOKER]);
+    // A kong cannot hold a joker.
+    expect(options.canKong).toBe(false);
   });
   it('does not claim with jokers alone', () => {
     const state = tableWith([JOKER, JOKER, 0, 1, 2, 3, 4, 5, 6, 7, 8, EAST, SOUTH]);
@@ -254,4 +255,54 @@ describe('bonus tiles', () => {
     for (let n = 0; n < 10; n++) await playHand({ dealer: 0, roundWind: EAST, minTai: 3, rng, agents: [person, bots[1], bots[2]] });
     expect(asked).toBeGreaterThan(5);
   });
+});
+
+describe('taking a joker back from a set on the table', () => {
+  const withMeld = (hand: number[], type: 'pong' | 'chow', meld: number[]) => {
+    const state = tableWith(hand);
+    state.players[1].melds.push({ type, tiles: meld.map((kind, i) => ({ id: 300 + i, kind })), concealed: false });
+    return state;
+  };
+  it('offers the swap when the hand holds the tile the joker stands for', () => {
+    const state = withMeld([RED, 0, 1, 2, 3, 4, 5, 6, 7, 8, 8], 'pong', [RED, JOKER, RED]);
+    expect(swapOptions(state.players[1])).toEqual([{ meld: 0, kind: RED }]);
+  });
+  it('does not turn a pong that holds a joker into a kong', () => {
+    const state = withMeld([RED, 0, 1, 2, 3, 4, 5, 6, 7, 8, 8], 'pong', [RED, JOKER, RED]);
+    expect(kongOptions(state.players[1])).toEqual([]);
+  });
+  it('lets any tile that completes the chow replace its joker', () => {
+    const state = withMeld([2, 5, EAST], 'chow', [3, JOKER, 4]);
+    expect(jokerStandsFor(state.players[1].melds[0])).toEqual([2, 5]);
+    expect(jokerStandsFor({ type: 'chow', tiles: [{ id: 1, kind: 0 }, { id: 2, kind: JOKER }, { id: 3, kind: 2 }], concealed: false })).toEqual([1]);
+  });
+  it('moves the real tile into the set and the joker into the hand', async () => {
+    const rng = seededRng(21);
+    let swaps = 0;
+    for (let n = 0; n < 120; n++) {
+      const agents = (['novice', 'skilled', 'master'] as Skill[]).map((s) => createBot(s, rng));
+      let jokersBefore = -1;
+      await playHand({
+        dealer: n % 3,
+        roundWind: EAST,
+        minTai: 3,
+        rng,
+        agents: agents.map((bot, seat) => ({
+          ...bot,
+          chooseTurn: (state: HandState, s: number, options: Parameters<Agent['chooseTurn']>[2]) => {
+            if (options.swaps.length > 0) jokersBefore = state.players[seat].hand.filter((t) => t.kind === JOKER).length;
+            return bot.chooseTurn(state, s, options);
+          },
+        })),
+        emit: (event: GameEvent, state) => {
+          if (event.type !== 'swap') return;
+          swaps++;
+          const p = state.players[event.seat];
+          expect(p.hand.filter((t) => t.kind === JOKER).length).toBe(jokersBefore + 1);
+          expect(p.hand.length + p.melds.length * 3).toBe(14);
+        },
+      });
+    }
+    expect(swaps).toBeGreaterThan(3);
+  }, 20000);
 });

@@ -678,6 +678,11 @@ export class TableView {
         this.sound.meld();
         await this.wait(900);
         break;
+      case 'swap':
+        this.render();
+        this.sound.meld();
+        await this.wait(650);
+        break;
       case 'kong':
         this.banner(e.seat, 'kong');
         this.sound.call('kong');
@@ -809,6 +814,13 @@ export class TableView {
           html: this.callButton('槓', 'Kong') + miniTile(k, this.hints),
           cls: 'act-call',
           onClick: () => done({ type: 'kong', kind: k }),
+        });
+      }
+      for (const swap of options.swaps) {
+        buttons.push({
+          html: `<span class="act-label">Take back Fei</span><span class="act-tiles">${miniTile(swap.kind, this.hints)}${miniTile(JOKER, this.hints, 'claimed')}</span>`,
+          cls: 'act-call',
+          onClick: () => done({ type: 'swap', meld: swap.meld, kind: swap.kind }),
         });
       }
       buttons.push({

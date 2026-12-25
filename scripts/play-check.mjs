@@ -1,8 +1,9 @@
 // Plays several hands on a desktop and a phone screen, taking pictures of the new screens along the way.
-// Usage: node scripts/play-check.mjs <folder for pictures> [address]
+// Usage: node scripts/play-check.mjs <folder for pictures> [address] [number of hands]
 import { chromium } from 'playwright';
 const out = process.argv[2];
 const url = process.argv[3] ?? 'http://localhost:5190/';
+const wanted = Number(process.argv[4] ?? 3);
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 let failed = false;
 for (const [name, viewport] of [['desktop', { width: 1366, height: 768 }], ['phone', { width: 390, height: 844 }]]) {
@@ -13,9 +14,9 @@ for (const [name, viewport] of [['desktop', { width: 1366, height: 768 }], ['pho
   await page.evaluate(() => localStorage.setItem('mahjong3.settings', JSON.stringify({ speed: 0.6, muted: true })));
   await page.reload();
   await page.click('[data-act="new"]');
-  const shots = { pick: 0, joker: 0, mid: 0, result: 0 };
+  const shots = { pick: 0, joker: 0, swap: 0, mid: 0, result: 0 };
   let hands = 0;
-  for (let step = 0; step < 4000 && hands < 3; step++) {
+  for (let step = 0; step < 9000 && hands < wanted; step++) {
     if (await page.$('[data-act="next"]')) {
       await page.waitForTimeout(700);
       if ((await page.$('.tai-list.detailed')) && shots.result < 2) await page.screenshot({ path: `${out}/${name}-result-${shots.result++}.png` });
@@ -37,6 +38,14 @@ for (const [name, viewport] of [['desktop', { width: 1366, height: 768 }], ['pho
       const labels = await Promise.all(acts.map((a) => a.innerText()));
       const jokerClaim = await page.$$eval('.actions .act', (els) => els.some((e) => /Pong|Kong/.test(e.innerText) && e.querySelector('.act-tiles')));
       if (jokerClaim && !shots.joker++) await page.screenshot({ path: `${out}/${name}-joker-claim.png` });
+      const swap = labels.findIndex((l) => /Take back/.test(l));
+      if (swap >= 0) {
+        if (!shots.swap++) await page.screenshot({ path: `${out}/${name}-swap.png` });
+        await acts[swap].click();
+        await page.waitForTimeout(900);
+        if (shots.swap === 1) await page.screenshot({ path: `${out}/${name}-swap-after.png` });
+        continue;
+      }
       const win = labels.findIndex((l) => /Win/.test(l));
       const call = labels.findIndex((l) => /Pong|Chow|Kong/.test(l));
       if (win >= 0) await acts[win].click();
@@ -53,7 +62,7 @@ for (const [name, viewport] of [['desktop', { width: 1366, height: 768 }], ['pho
     await page.waitForTimeout(120);
   }
   console.log(name, JSON.stringify(shots), 'hands', hands, 'page errors', errors.length, errors.slice(0, 3));
-  if (errors.length > 0 || hands < 3) failed = true;
+  if (errors.length > 0 || hands < wanted) failed = true;
   await page.close();
 }
 await browser.close();
