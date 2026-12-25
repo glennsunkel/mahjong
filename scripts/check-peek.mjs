@@ -5,6 +5,7 @@ const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
 await page.goto(process.argv[2] ?? 'http://localhost:5190/');
 await page.evaluate(() => localStorage.setItem('mahjong3.settings', JSON.stringify({ speed: 0.6, muted: true })));
 await page.reload();
+await page.click('[data-game="three"]');
 await page.click('[data-act="new"]');
 for (let step = 0; step < 600 && !(await page.$('[data-act="peek"]')); step++) {
   // Our bonus tiles wait in the hand until they are tapped.

@@ -232,6 +232,32 @@ export function claimOptions(state: HandState, seat: number, tile: Tile, from: n
   };
 }
 
+export interface ClaimAnswer {
+  seat: number;
+  options: ClaimOptions;
+  action: ClaimAction;
+}
+
+/**
+ * The pong or kong claim that takes the discard, from answers listed in turn order.
+ * A player who holds the real matching tiles comes before a player who would use a joker.
+ */
+export function strongestSetClaim<T extends ClaimAnswer>(answers: T[]): T | undefined {
+  let best: T | undefined;
+  for (const a of answers) {
+    const valid = (a.action.type === 'kong' && a.options.canKong) || (a.action.type === 'pong' && a.options.canPong);
+    // More real tiles wins. Turn order decides only between equal claims.
+    if (valid && (!best || realTilesUsed(a) > realTilesUsed(best))) best = a;
+  }
+  return best;
+}
+
+/** How many real tiles, not jokers, the answer's pong or kong would take from the hand. */
+function realTilesUsed(a: ClaimAnswer): number {
+  const tiles = a.action.type === 'kong' ? a.options.kongTiles : a.action.type === 'pong' ? a.options.pongTiles : [];
+  return tiles.filter((t) => t.kind !== JOKER).length;
+}
+
 export const hasAnyClaim = (o: ClaimOptions) => o.canWin || o.canPong || o.canKong || o.chows.length > 0;
 
 function newHandState(dealer: number, roundWind: number, minTai: number, rng: Rng): HandState {
@@ -434,13 +460,25 @@ export async function playHand(cfg: HandConfig): Promise<{ state: HandState; res
       // Offer only what the answers so far cannot overrule.
       const best = Math.max(0, ...answers.map((a) => rank(a.action)));
       const earlierWin = answers.some((a) => a.action.type === 'win' && others.indexOf(a.seat) < others.indexOf(o.seat));
+      // A pong or kong stays on offer when it would beat the set claim already made:
+      // more real tiles, or the same number and earlier in turn order.
+      const rival = best === 2 ? strongestSetClaim(answers) : undefined;
+      const earlier = (a: ClaimAnswer) => others.indexOf(o.seat) < others.indexOf(a.seat);
+      const beats = (tiles: Tile[]) => {
+        if (best === 3) return false;
+        if (!rival) return true;
+        const real = tiles.filter((t) => t.kind !== JOKER).length;
+        return real > realTilesUsed(rival) || (real === realTilesUsed(rival) && earlier(rival));
+      };
+      const pongOk = o.options.canPong && beats(o.options.pongTiles);
+      const kongOk = o.options.canKong && beats(o.options.kongTiles);
       await ask(o, {
         ...o.options,
         canWin: o.options.canWin && !earlierWin,
-        canPong: o.options.canPong && best < 2,
-        canKong: o.options.canKong && best < 2,
-        pongTiles: best < 2 ? o.options.pongTiles : [],
-        kongTiles: best < 2 ? o.options.kongTiles : [],
+        canPong: pongOk,
+        canKong: kongOk,
+        pongTiles: pongOk ? o.options.pongTiles : [],
+        kongTiles: kongOk ? o.options.kongTiles : [],
         chows: best < 2 ? o.options.chows : [],
       });
     }
@@ -455,9 +493,7 @@ export async function playHand(cfg: HandConfig): Promise<{ state: HandState; res
       return finish(winner.seat, seat, score, discard.id);
     }
 
-    const triple = answers.find(
-      (a) => (a.action.type === 'kong' && a.options.canKong) || (a.action.type === 'pong' && a.options.canPong),
-    );
+    const triple = strongestSetClaim(answers);
     const chow = answers.find((a) => a.action.type === 'chow' && a.options.chows.length > 0);
     const claim = triple ?? chow;
 

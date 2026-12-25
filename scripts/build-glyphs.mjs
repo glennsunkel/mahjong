@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import opentype from 'opentype.js';
 
-const CHARS = '東南西北中發梅蘭菊竹春夏秋冬貓鼠雞蟲琴棋書畫飛碰槓吃胡花麻將和局';
+const CHARS = '東南西北中發梅蘭菊竹春夏秋冬貓鼠雞蟲琴棋書畫飛碰槓吃胡花麻將和局一二三四五六七八九萬';
 const pkg = 'node_modules/@fontsource/lxgw-wenkai-tc';
 const css = fs.readFileSync(path.join(pkg, '700.css'), 'utf8');
 

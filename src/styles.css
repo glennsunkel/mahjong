@@ -946,3 +946,343 @@ input[type='range'] {
   .tile, .tile-flip, .tile-lift { transition-duration: 1ms !important; }
   .banner { animation-duration: 1.2s; }
 }
+
+/* ================================================================== Mahjong Solitaire */
+#solitaire,
+.sol-label {
+  display: none;
+}
+
+body[data-game='solitaire'] #table,
+body[data-game='solitaire'] .round-label,
+body[data-game='solitaire'] .wall-chip {
+  display: none;
+}
+
+.hud-buttons { grid-column: 3; }
+
+body[data-game='solitaire'] .sol-label {
+  display: block;
+  grid-column: 1 / span 2;
+  font-family: 'Marcellus', Georgia, serif;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  color: var(--gold-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sol-label b { font-weight: 400; font-size: 17px; }
+
+body[data-game='solitaire'] #solitaire {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 8px;
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)' opacity='.38'/%3E%3C/svg%3E"),
+    radial-gradient(ellipse 85% 75% at 50% 45%, #2a8a5c 0%, var(--felt) 48%, var(--felt-deep) 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 3px rgba(217, 180, 90, 0.4),
+    inset 0 0 70px rgba(0, 0, 0, 0.6),
+    0 0 0 6px #2a150c,
+    0 0 0 7px rgba(255, 220, 160, 0.18),
+    0 10px 30px rgba(0, 0, 0, 0.7);
+}
+
+.sol-stats {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 10px 4px;
+}
+
+.sol-stat {
+  min-width: 74px;
+  padding: 4px 12px 5px;
+  border-radius: 12px;
+  text-align: center;
+  background: rgba(0, 0, 0, 0.3);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 220, 160, 0.1);
+}
+
+.sol-stat small {
+  display: block;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gold-soft);
+  opacity: 0.8;
+}
+
+.sol-stat b {
+  font-family: 'Marcellus', Georgia, serif;
+  font-weight: 400;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ivory);
+}
+
+.sol-stat.warn b { color: #ffb199; }
+
+.sol-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.sol-board {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  transform-origin: 50% 50%;
+}
+
+.stile {
+  position: absolute;
+  width: 60px;
+  height: 80px;
+  cursor: pointer;
+}
+
+.stile.gone { pointer-events: none; }
+
+.stile-body {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+  background: linear-gradient(155deg, #fffdf5 0%, #f7f0dc 55%, #ebe0c2 100%);
+  /* The stepped shadows draw the tile's right and bottom sides: ivory on top, green below. */
+  box-shadow:
+    inset 0 0 0 1px rgba(150, 125, 75, 0.45),
+    inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.95),
+    1px 1px 0 #ddd1ad,
+    2px 2px 0 #d3c69f,
+    3px 3px 0 #c6b88e,
+    4px 4px 0 #b9ab82,
+    5px 5px 0 #1f8a5a,
+    6px 6px 0 #18744b,
+    7px 7px 0 #115a39,
+    8px 8px 0 #0b3f28,
+    12px 13px 9px rgba(0, 0, 0, 0.42);
+  transition: transform 0.16s cubic-bezier(0.25, 1.25, 0.4, 1), box-shadow 0.16s;
+}
+
+.stile-body svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  filter: drop-shadow(0 0.6px 0 rgba(255, 255, 255, 0.9));
+}
+
+.stile-body::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  pointer-events: none;
+  transition: background 0.25s;
+}
+
+.shade .stile.blocked .stile-body::after { background: rgba(58, 44, 20, 0.3); }
+.stile.blocked { cursor: default; }
+
+@media (hover: hover) {
+  .stile.free:hover .stile-body { transform: translate(-1.5px, -1.5px); }
+  .stile.free:hover .stile-body::after { background: rgba(255, 236, 170, 0.22); }
+}
+
+.stile.selected .stile-body {
+  transform: translate(-4px, -4px);
+  box-shadow:
+    inset 0 0 0 3px var(--gold),
+    inset 0 0 14px rgba(217, 160, 40, 0.55),
+    1px 1px 0 #ddd1ad,
+    2px 2px 0 #d3c69f,
+    3px 3px 0 #c6b88e,
+    4px 4px 0 #b9ab82,
+    5px 5px 0 #1f8a5a,
+    6px 6px 0 #18744b,
+    7px 7px 0 #115a39,
+    8px 8px 0 #0b3f28,
+    0 0 16px 3px rgba(255, 214, 110, 0.75),
+    16px 18px 12px rgba(0, 0, 0, 0.45);
+}
+
+.stile.selected .stile-body::after { background: rgba(255, 226, 130, 0.25); }
+
+.stile.hint .stile-body::after {
+  animation: sol-hint 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes sol-hint {
+  from { background: rgba(120, 200, 255, 0.1); box-shadow: inset 0 0 0 3px rgba(60, 150, 235, 0.55); }
+  to { background: rgba(120, 200, 255, 0.38); box-shadow: inset 0 0 0 3px #2f8fe8, 0 0 18px 4px rgba(110, 190, 255, 0.9); }
+}
+
+.sol-note {
+  position: absolute;
+  left: 50%;
+  bottom: 76px;
+  transform: translate(-50%, 8px);
+  max-width: calc(100% - 24px);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(20, 10, 6, 0.85);
+  box-shadow: 0 0 0 1px rgba(241, 220, 156, 0.4), 0 6px 16px rgba(0, 0, 0, 0.5);
+  color: var(--gold-soft);
+  font-size: 14px;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s, transform 0.25s;
+  z-index: 3;
+}
+
+.sol-note.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.sol-bar {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 10px 12px;
+}
+
+.sol-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 6px 15px 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(241, 220, 156, 0.4);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.5));
+  color: var(--gold-soft);
+  font-family: 'Marcellus', Georgia, serif;
+  font-size: 15px;
+  letter-spacing: 0.05em;
+  transition: filter 0.15s, transform 0.1s, opacity 0.2s;
+}
+
+.sol-btn svg { width: 20px; height: 20px; flex: none; }
+.sol-btn:hover:not(:disabled) { filter: brightness(1.25); }
+.sol-btn:active:not(:disabled) { transform: scale(0.95); }
+.sol-btn:disabled { opacity: 0.38; cursor: default; }
+
+.sol-btn.call {
+  color: #fff3cf;
+  border-color: rgba(255, 230, 170, 0.7);
+  background: linear-gradient(180deg, #c93a31, #8c1610);
+  animation: sol-call 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes sol-call {
+  to { box-shadow: 0 0 16px 2px rgba(255, 150, 110, 0.75); }
+}
+
+/* ---------- game chooser and layout picker ---------- */
+.game-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.game-card,
+.layout-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 12px 14px;
+  border-radius: 14px;
+  border: none;
+  text-align: center;
+  color: #2a1a10;
+  background: linear-gradient(180deg, #fffaf0, #eadcb8);
+  box-shadow: inset 0 0 0 1px rgba(140, 22, 16, 0.35), 0 4px 0 #c9b98f, 0 8px 14px rgba(0, 0, 0, 0.15);
+  transition: transform 0.1s, box-shadow 0.1s, filter 0.15s;
+}
+
+.game-card:hover,
+.layout-card:hover { filter: brightness(1.04); }
+.game-card:active,
+.layout-card:active { transform: translateY(3px); box-shadow: inset 0 0 0 1px rgba(140, 22, 16, 0.35), 0 1px 0 #c9b98f; }
+
+.game-card .logo-tiles { margin-bottom: 4px; }
+.game-card b,
+.layout-card b { font-family: 'Marcellus', Georgia, serif; font-weight: 400; font-size: 19px; color: #5c120d; }
+.game-card span,
+.layout-card span { font-size: 13px; color: #6b5338; line-height: 1.35; }
+
+.layout-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.layout-card.current { box-shadow: inset 0 0 0 2px #8c1610, 0 4px 0 #c9b98f, 0 8px 14px rgba(0, 0, 0, 0.15); }
+.layout-card svg { width: 100%; max-width: 190px; height: 92px; }
+.layout-card .best { font-size: 12px; color: #0f6a3d; }
+.diff-row { display: flex; justify-content: center; margin-top: 12px; }
+.diff-note { text-align: center; }
+
+.win-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 14px;
+  text-align: center;
+}
+
+.win-stats div { padding: 8px 4px; border-radius: 12px; background: rgba(92, 18, 13, 0.08); }
+.win-stats small { display: block; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b5338; }
+.win-stats b { font-family: 'Marcellus', Georgia, serif; font-weight: 400; font-size: 24px; color: #5c120d; font-variant-numeric: tabular-nums; }
+.win-best { text-align: center; margin-top: 10px !important; }
+.win-best.record { color: #0f6a3d; }
+
+@media (max-width: 520px) {
+  body[data-game='solitaire'] #solitaire { margin: 5px; border-radius: 12px; }
+  .sol-label { font-size: 12.5px; }
+  .sol-label b { font-size: 15px; }
+  .sol-stats { gap: 5px; padding: 7px 6px 2px; }
+  .sol-stat { min-width: 0; flex: 1; padding: 3px 4px 4px; }
+  .sol-stat b { font-size: 17px; }
+  .sol-bar { gap: 4px; padding: 4px 5px 8px; }
+  .sol-btn { flex: 1; flex-direction: column; gap: 1px; padding: 5px 2px; border-radius: 12px; font-size: 11.5px; min-height: 48px; justify-content: center; }
+  .sol-note { bottom: 66px; font-size: 13px; border-radius: 14px; }
+  .game-cards { grid-template-columns: 1fr; }
+  .layout-cards { gap: 8px; }
+  .layout-card { padding: 10px 6px; }
+  .layout-card svg { height: 70px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stile-body, .sol-btn.call, .stile.hint .stile-body::after { transition: none; animation-duration: 1ms; animation-iteration-count: 1; }
+}
+
+/* A phone held sideways: the counters and the buttons move to the sides, so the board gets the full height. */
+@media (max-height: 520px) and (orientation: landscape) {
+  body[data-game='solitaire'] #solitaire { flex-direction: row; margin: 5px; border-radius: 12px; }
+  .sol-stats { flex-direction: column; justify-content: center; gap: 5px; padding: 6px 2px 6px 8px; }
+  .sol-stat { min-width: 62px; flex: none; padding: 3px 6px 4px; }
+  .sol-stat b { font-size: 17px; }
+  .sol-bar { flex-direction: column; justify-content: center; gap: 4px; padding: 6px 8px 6px 2px; }
+  .sol-btn { flex: none; flex-direction: row; gap: 5px; min-height: 40px; padding: 4px 10px 4px 8px; border-radius: 999px; font-size: 12.5px; }
+  .sol-note { bottom: 10px; }
+}

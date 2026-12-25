@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#0f3d2a" />
-    <meta name="description" content="Malaysian three-player mahjong against two computer opponents." />
+    <meta name="description" content="Malaysian three-player mahjong against two computer opponents, and Mahjong Solitaire." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
@@ -15,6 +15,7 @@
     <div id="app">
       <header class="hud">
         <div class="round-label"></div>
+        <div class="sol-label"></div>
         <div class="wall-chip" title="Tiles left in the wall">
           <span class="wall-stack"><i></i><i></i><i></i></span>
           <span class="wall-count">0</span>
@@ -32,6 +33,7 @@
         <div class="tip"></div>
         <div class="actions"></div>
       </main>
+      <main id="solitaire"></main>
     </div>
     <div id="overlay" class="overlay"></div>
     <script type="module" src="/src/main.ts"></script>

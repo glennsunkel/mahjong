@@ -11,6 +11,7 @@ page.on('pageerror', (e) => errors.push(String(e)));
 await page.goto(url);
 await page.evaluate(() => localStorage.setItem('mahjong3.settings', JSON.stringify({ speed: 0.6, muted: true, manualDraw: false, autoBonus: true })));
 await page.reload();
+await page.click('[data-game="three"]');
 await page.click('[data-act="new"]');
 const labels = async () => Promise.all((await page.$$('.actions.show .act')).map((a) => a.innerText()));
 const waitForTurn = async () => {

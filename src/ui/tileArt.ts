@@ -137,3 +137,86 @@ export function glyphSvg(ch: string, fill: string): string {
 }
 
 export const WIND_GLYPHS = WIND_GLYPH;
+
+// ------------------------------------------------------------------ extra faces for Mahjong Solitaire
+
+const NUMERAL_GLYPH = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
+
+/** One bamboo stick with three knots, centred on (cx, cy). */
+function stick(cx: number, cy: number, h: number, colour: string, w = 6): string {
+  const top = cy - h / 2;
+  const knot = (y: number) => `<rect x="${cx - w / 2 - 1.3}" y="${y - 1.3}" width="${w + 2.6}" height="2.6" rx="1.3" fill="${colour}"/>`;
+  return (
+    `<rect x="${cx - w / 2}" y="${top}" width="${w}" height="${h}" rx="${w / 2.4}" fill="${colour}"/>` +
+    knot(top + 1.3) +
+    knot(cy) +
+    knot(top + h - 1.3) +
+    `<path d="M${cx} ${top + 4.2}V${cy - 2.8}M${cx} ${cy + 2.8}V${top + h - 4.2}" stroke="#fbf6e6" stroke-width="1.1" stroke-linecap="round"/>`
+  );
+}
+
+/** The 1 of bamboo is drawn as a bird, as on a real set. */
+function bambooBird(): string {
+  return (
+    `<path d="M24 50Q13 58 9 72M25 52Q19 62 18 74M27 53Q26 63 28 73" fill="none" stroke="${G}" stroke-width="3.2" stroke-linecap="round"/>` +
+    `<circle cx="9" cy="72" r="2.6" fill="${R}"/><circle cx="18" cy="74" r="2.6" fill="${B}"/><circle cx="28" cy="73" r="2.6" fill="${R}"/>` +
+    `<path d="M37 39Q37 28 42 24" fill="none" stroke="${G}" stroke-width="7" stroke-linecap="round"/>` +
+    `<ellipse cx="31" cy="43" rx="13" ry="9.5" transform="rotate(-28 31 43)" fill="${G}"/>` +
+    `<path d="M22 47Q30 34 43 39Q36 50 22 47Z" fill="${B}"/>` +
+    `<path d="M26 45.5Q31 39 39 40.5" fill="none" stroke="#fbf6e6" stroke-width="1.1" stroke-linecap="round"/>` +
+    `<circle cx="43" cy="22" r="6.8" fill="${G}"/>` +
+    `<circle cx="44.6" cy="21" r="1.9" fill="#fbf6e6"/><circle cx="45" cy="21" r=".9" fill="${INK}"/>` +
+    `<path d="M49.3 20.5L57 23.2L49 25.6Z" fill="${R}"/>` +
+    `<path d="M40 16.5Q38.5 9 42 6.5M43.5 15.5Q44.5 9.5 49 8.5" fill="none" stroke="${R}" stroke-width="1.8" stroke-linecap="round"/>` +
+    `<path d="M31 52V63M27 63H35M37 50V63M33.5 63H41" fill="none" stroke="${R}" stroke-width="1.7" stroke-linecap="round"/>`
+  );
+}
+
+function bambooFace(n: number): string {
+  const rowOf = (xs: number[], y: number, h: number, colour: string, w?: number) => xs.map((x) => stick(x, y, h, colour, w)).join('');
+  switch (n) {
+    case 1:
+      return bambooBird();
+    case 2:
+      return stick(30, 23, 28, G) + stick(30, 57, 28, B);
+    case 3:
+      return stick(30, 23, 28, B) + rowOf([17, 43], 57, 28, G);
+    case 4:
+      return rowOf([18, 42], 23, 28, G) + rowOf([18, 42], 57, 28, B);
+    case 5:
+      return rowOf([13, 47], 23, 28, G) + stick(30, 40, 28, R) + rowOf([13, 47], 57, 28, B);
+    case 6:
+      return rowOf([14, 30, 46], 23, 28, G) + rowOf([14, 30, 46], 57, 28, B);
+    case 7:
+      return stick(30, 15, 20, R) + rowOf([14, 30, 46], 39, 20, G) + rowOf([14, 30, 46], 63, 20, B);
+    case 8:
+      return rowOf([10.5, 23.5, 36.5, 49.5], 23, 28, G, 5) + rowOf([10.5, 23.5, 36.5, 49.5], 57, 28, B, 5);
+    default:
+      return [G, R, B].map((c, i) => [15, 40, 65].map((y) => stick(14 + i * 16, y, 21, c)).join('')).join('');
+  }
+}
+
+function characterFace(n: number): string {
+  return glyph(NUMERAL_GLYPH[n - 1], 30, 21, n === 1 ? 26 : 30, INK) + glyph('萬', 30, 55, 38, R);
+}
+
+/**
+ * Inner SVG for a solitaire tile face. Solitaire faces:
+ * 0-8 dots, 9-17 bamboo, 18-26 characters, 27-30 winds, 31-33 dragons, 34-37 flowers, 38-41 seasons.
+ */
+export function solitaireFaceMarkup(face: number, hints: boolean): string {
+  if (face < 9) return faceMarkup(face, hints);
+  if (face < 18) return bambooFace(face - 8) + (hints ? corner(String(face - 8), 'rgba(27,34,48,.6)') : '');
+  if (face < 27) return characterFace(face - 17) + (hints ? corner(String(face - 17), 'rgba(27,34,48,.6)') : '');
+  if (face < 31) return faceMarkup(EAST + face - 27, hints);
+  if (face < 34) return faceMarkup(RED + face - 31, hints);
+  return faceMarkup(17 + face - 34, hints);
+}
+
+export function solitaireFaceSvg(face: number, hints: boolean): string {
+  return `<svg viewBox="0 0 60 80" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${solitaireFaceMarkup(face, hints)}</svg>`;
+}
+
+export function solitaireMiniTile(face: number, hints: boolean, extraClass = ''): string {
+  return `<span class="mini-tile ${extraClass}">${solitaireFaceSvg(face, hints)}</span>`;
+}

@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "glyphs": "node scripts/build-glyphs.mjs",
     "icons": "node scripts/build-icons.mjs",
-    "check:browser": "node scripts/check-peek.mjs && node scripts/check-take.mjs && node scripts/check-swap.mjs"
+    "check:browser": "node scripts/check-peek.mjs && node scripts/check-take.mjs && node scripts/check-swap.mjs && node scripts/check-solitaire.mjs"
   },
   "devDependencies": {
     "@fontsource/lxgw-wenkai-tc": "^5.3.2",

@@ -8,6 +8,7 @@ const run = async (manualDraw, viewport) => {
   await page.goto(url);
   await page.evaluate((m) => localStorage.setItem('mahjong3.settings', JSON.stringify({ speed: 0.6, muted: true, manualDraw: m })), manualDraw);
   await page.reload();
+  await page.click('[data-game="three"]');
   await page.click('[data-act="new"]');
   let waited = false;
   let glow = false;

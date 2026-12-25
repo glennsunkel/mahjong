@@ -13,6 +13,7 @@ for (const [name, viewport] of [['desktop', { width: 1366, height: 768 }], ['pho
   await page.goto(url);
   await page.evaluate(() => localStorage.setItem('mahjong3.settings', JSON.stringify({ speed: 0.6, muted: true })));
   await page.reload();
+  await page.click('[data-game="three"]');
   await page.click('[data-act="new"]');
   const shots = { pick: 0, joker: 0, swap: 0, mid: 0, result: 0 };
   let hands = 0;

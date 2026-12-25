@@ -16,7 +16,10 @@ import { basePoints, LIMIT_TAI } from './engine/scoring';
 import { EAST, JOKER, sortTiles } from './engine/tiles';
 import { Sound } from './ui/audio';
 import { TableView } from './ui/table';
-import { miniTile } from './ui/tileArt';
+import { miniTile, solitaireMiniTile } from './ui/tileArt';
+import { SolitaireGame, type SavedGame } from './solitaire/engine';
+import { DIFFICULTIES, DIFFICULTY_LABEL, LAYOUTS, layoutById, layoutsFor, type Difficulty, type Layout } from './solitaire/layouts';
+import { SolitaireView, formatTime } from './solitaire/view';
 
 interface Settings {
   skills: [Skill, Skill];
@@ -36,11 +39,23 @@ interface Settings {
   currency: string;
   /** Money one scoring point is worth. A 1-tai hand pays one point per share. */
   stake: number;
+  /** Solitaire: the layout played last. */
+  solLayout: string;
+  /** Solitaire: shade the tiles that cannot be picked. */
+  solShade: boolean;
 }
 
-const DEFAULTS: Settings = { skills: ['skilled', 'skilled'], minTai: 3, rounds: 1, speed: 1, volume: 0.8, muted: false, voice: true, hints: false, manualDraw: true, autoBonus: false, showScoring: true, currency: 'RM', stake: 0.1 };
+type GameMode = 'three' | 'solitaire';
+interface Best {
+  timeMs: number;
+  moves: number;
+}
+
+const DEFAULTS: Settings = { skills: ['skilled', 'skilled'], minTai: 3, rounds: 1, speed: 1, volume: 0.8, muted: false, voice: true, hints: false, manualDraw: true, autoBonus: false, showScoring: true, currency: 'RM', stake: 0.1, solLayout: 'turtle', solShade: true };
 const SETTINGS_KEY = 'mahjong3.settings';
 const MATCH_KEY = 'mahjong3.match';
+const SOL_GAME_KEY = 'mahjong3.solitaire.game';
+const SOL_BEST_KEY = 'mahjong3.solitaire.best';
 const NAMES = ['You', 'Auntie Mei', 'Uncle Wong'];
 
 function load<T>(key: string, fallback: T): T {
@@ -73,10 +88,14 @@ const sound = new Sound();
 const table = new TableView(document.getElementById('table')!, sound);
 // Only on the local development server: lets the browser check scripts set up a table. Left out of the built site.
 if (import.meta.env.DEV) (window as unknown as { __table: TableView }).__table = table;
+const solitaire = new SolitaireView(document.getElementById('solitaire')!, sound);
+if (import.meta.env.DEV) (window as unknown as { __solitaire: SolitaireView }).__solitaire = solitaire;
 const overlay = document.getElementById('overlay')!;
 const soundBtn = document.getElementById('btn-sound')!;
 const menuBtn = document.getElementById('btn-menu')!;
 
+/** The game on screen. Null until the player has chosen one. */
+let mode: GameMode | null = null;
 let match: MatchState | null = null;
 /** Changes whenever a match is abandoned, so a hand still running in the background stops. */
 let runId = 0;
@@ -106,6 +125,11 @@ function applySettings(): void {
     { name: NAMES[1], detail: SKILL_LABEL[settings.skills[0]] },
     { name: NAMES[2], detail: SKILL_LABEL[settings.skills[1]] },
   ];
+  if (solitaire.hints !== settings.hints || solitaire.shade !== settings.solShade) {
+    solitaire.hints = settings.hints;
+    solitaire.shade = settings.solShade;
+    solitaire.redraw();
+  }
   soundBtn.innerHTML = settings.muted ? ICON_SOUND_OFF : ICON_SOUND_ON;
   save(SETTINGS_KEY, settings);
 }
@@ -141,7 +165,51 @@ const savedMatch = (): MatchState | null => {
 
 // ------------------------------------------------------------------ screens
 
+/** The first screen: which game to play. */
+function showHome(): void {
+  const panel = openPanel(
+    `
+    <div class="logo">
+      <h1>Mahjong</h1>
+      <p class="sub">Choose a game</p>
+    </div>
+    <div class="game-cards">
+      <button class="game-card" data-game="three">
+        <div class="logo-tiles">${miniTile(EAST, false)}${miniTile(13, false)}${miniTile(JOKER, false)}</div>
+        <b>Three-Player Mahjong</b>
+        <span>Malaysian rules. You against two computer players.</span>
+      </button>
+      <button class="game-card" data-game="solitaire">
+        <div class="logo-tiles">${solitaireMiniTile(9, false)}${solitaireMiniTile(22, false)}${solitaireMiniTile(9, false)}</div>
+        <b>Mahjong Solitaire</b>
+        <span>A calm puzzle for one. Match pairs to clear the board.</span>
+      </button>
+    </div>
+  `,
+    true,
+  );
+  on(panel, '[data-game]', (el) => {
+    setMode(el.dataset.game as GameMode);
+    showMenu();
+  });
+}
+
+function setMode(next: GameMode): void {
+  if (mode === next) return;
+  if (next === 'solitaire' && match && !match.finished) {
+    // The match is saved at the start of each hand. It can be continued from there later.
+    runId++;
+    match = null;
+  }
+  if (next === 'three' && solitaire.game) saveSolitaire(solitaire.game);
+  mode = next;
+  document.body.dataset.game = next;
+  document.title = next === 'solitaire' ? 'Mahjong Solitaire' : 'Three-Player Mahjong';
+}
+
 function showMenu(): void {
+  if (mode === null) return showHome();
+  if (mode === 'solitaire') return showSolitaireMenu();
   const inGame = match !== null && !match.finished;
   const resumable = !inGame && savedMatch() !== null;
   const panel = openPanel(`
@@ -157,10 +225,14 @@ function showMenu(): void {
       <button class="btn plain" data-act="settings">Settings</button>
       <button class="btn plain" data-act="rules">Rules and scoring</button>
       ${installPrompt ? `<button class="btn plain" data-act="install">Install as an app</button>` : ''}
+      <button class="btn plain" data-act="home">Change game</button>
     </div>
   `);
   on(panel, '[data-act]', (el) => {
     switch (el.dataset.act) {
+      case 'home':
+        showHome();
+        break;
       case 'resume':
         closePanel();
         break;
@@ -248,6 +320,267 @@ function showSettings(): void {
   on(panel, '[data-act="done"]', () => showMenu());
 }
 
+// ------------------------------------------------------------------ Mahjong Solitaire screens
+
+const bestResults = (): Record<string, Best> => load<Record<string, Best>>(SOL_BEST_KEY, {});
+
+function saveSolitaire(game: SolitaireGame): void {
+  if (game.solved) {
+    try {
+      localStorage.removeItem(SOL_GAME_KEY);
+    } catch {
+      // Nothing to remove when storage is blocked.
+    }
+  } else save(SOL_GAME_KEY, game);
+}
+
+function savedSolitaire(): SolitaireGame | null {
+  const saved = load<SavedGame | null>(SOL_GAME_KEY, null);
+  const layout = saved && layoutById(saved.layoutId);
+  const game = layout ? SolitaireGame.restore(layout, saved!) : null;
+  return game && !game.solved ? game : null;
+}
+
+function startSolitaire(layout: Layout): void {
+  settings.solLayout = layout.id;
+  save(SETTINGS_KEY, settings);
+  closePanel();
+  const game = SolitaireGame.deal(layout, Math.random);
+  solitaire.show(game);
+  saveSolitaire(game);
+}
+
+/** A small drawing of a layout, darker at the bottom and lighter towards the top. */
+function layoutPreview(layout: Layout): string {
+  const maxX = Math.max(...layout.slots.map((s) => s.x));
+  const maxY = Math.max(...layout.slots.map((s) => s.y));
+  const maxZ = Math.max(...layout.slots.map((s) => s.z));
+  const rects = layout.slots
+    .map((s) => {
+      const light = 62 + Math.round((s.z / Math.max(1, maxZ)) * 34);
+      return `<rect x="${s.x * 3 + (maxZ - s.z) * 1.2}" y="${s.y * 4 + (maxZ - s.z) * 1.2}" width="6" height="8" rx="1" fill="hsl(44 60% ${light}%)" stroke="#6b5338" stroke-width=".5"/>`;
+    })
+    .join('');
+  return `<svg viewBox="-1 -1 ${(maxX + 2) * 3 + maxZ * 1.2 + 2} ${(maxY + 2) * 4 + maxZ * 1.2 + 2}" aria-hidden="true">${rects}</svg>`;
+}
+
+const DIFFICULTY_NOTE: Record<Difficulty, string> = {
+  easy: 'Few tiles, two layers, and many open pairs.',
+  medium: 'Larger boards with more tiles lying on each other.',
+  hard: 'All 144 tiles on several layers, with fewer open tiles.',
+  expert: 'All 144 tiles, deeply stacked. Plan the order in which you take tiles.',
+};
+
+function showSolitaireMenu(): void {
+  const game = solitaire.game;
+  const inGame = game !== null && !game.solved;
+  const resumable = !inGame && savedSolitaire() !== null;
+  const panel = openPanel(`
+    <div class="logo">
+      <div class="logo-tiles">${solitaireMiniTile(9, false)}${solitaireMiniTile(22, false)}${solitaireMiniTile(9, false)}</div>
+      <h1>Mahjong Solitaire</h1>
+      <p class="sub">Match pairs of open tiles until the board is empty</p>
+    </div>
+    <div class="btn-col">
+      ${inGame ? `<button class="btn green" data-act="resume">Back to the board</button>` : ''}
+      ${resumable ? `<button class="btn green" data-act="continue">Continue game</button>` : ''}
+      <button class="btn${inGame ? ' plain' : ''}" data-act="new">New game</button>
+      ${inGame ? `<button class="btn plain" data-act="restart">Restart this board</button>` : ''}
+      <button class="btn plain" data-act="settings">Settings</button>
+      <button class="btn plain" data-act="rules">How to play</button>
+      <button class="btn plain" data-act="home">Change game</button>
+    </div>
+  `);
+  on(panel, '[data-act]', (el) => {
+    switch (el.dataset.act) {
+      case 'resume':
+        closePanel();
+        break;
+      case 'continue':
+        closePanel();
+        solitaire.show(savedSolitaire()!, false);
+        break;
+      case 'new':
+        showLayoutPicker();
+        break;
+      case 'restart':
+        confirmRestart();
+        break;
+      case 'settings':
+        showSolitaireSettings();
+        break;
+      case 'rules':
+        showSolitaireRules();
+        break;
+      case 'home':
+        showHome();
+        break;
+    }
+  });
+}
+
+function showLayoutPicker(difficulty?: Difficulty): void {
+  const current = layoutById(settings.solLayout) ?? LAYOUTS[0];
+  const shown = difficulty ?? current.difficulty;
+  const best = bestResults();
+  const inGame = solitaire.game !== null && !solitaire.game.solved && solitaire.game.moves > 0;
+  const panel = openPanel(
+    `
+    <h2>New game</h2>
+    <p class="sub">${inGame ? 'Starting a new game ends the game on the board. ' : ''}Every board that is dealt can be solved.</p>
+    <div class="diff-row">${seg('difficulty', DIFFICULTIES.map((d) => [d, DIFFICULTY_LABEL[d]] as [string, string]), shown)}</div>
+    <p class="sub diff-note">${DIFFICULTY_NOTE[shown]}</p>
+    <div class="layout-cards">
+      ${layoutsFor(shown)
+        .map((l) => {
+          const layers = Math.max(...l.slots.map((s) => s.z)) + 1;
+          const b = best[l.id];
+          return `<button class="layout-card${l.id === current.id ? ' current' : ''}" data-layout="${l.id}">
+            ${layoutPreview(l)}
+            <b>${l.name}</b>
+            <span>${l.slots.length} tiles · ${layers} layers<br>${l.blurb}</span>
+            ${b ? `<span class="best">Best ${formatTime(b.timeMs)} · ${b.moves} moves</span>` : ''}
+          </button>`;
+        })
+        .join('')}
+    </div>
+    <div class="btn-row"><button class="btn plain" data-act="back">Back</button></div>
+  `,
+    true,
+  );
+  on(panel, '.seg button', (el) => showLayoutPicker(el.dataset.value as Difficulty));
+  on(panel, '[data-layout]', (el) => startSolitaire(layoutById(el.dataset.layout!)!));
+  on(panel, '[data-act="back"]', () => showMenu());
+}
+
+function confirmRestart(): void {
+  const game = solitaire.game;
+  if (!game) return;
+  if (game.history.length === 0) {
+    closePanel();
+    solitaire.restart();
+    return;
+  }
+  const panel = openPanel(`
+    <h2>Restart this board?</h2>
+    <p class="sub">All tiles go back where they were dealt. The clock and the move count start again.</p>
+    <div class="btn-row">
+      <button class="btn plain" data-act="no">Keep playing</button>
+      <button class="btn" data-act="yes">Restart</button>
+    </div>
+  `);
+  on(panel, '[data-act="no"]', () => closePanel());
+  on(panel, '[data-act="yes"]', () => {
+    closePanel();
+    solitaire.restart();
+  });
+}
+
+function showSolitaireSettings(): void {
+  const panel = openPanel(`
+    <h2>Settings</h2>
+    <h3>Board</h3>
+    <div class="field"><label>Shade blocked tiles<small>Tiles that cannot be picked yet are shown a little darker</small></label>${seg('solShade', [['on', 'On'], ['off', 'Off']], settings.solShade ? 'on' : 'off')}</div>
+    <div class="field"><label>Tile helper marks<small>Small numbers and letters in the tile corner</small></label>${seg('hints', [['off', 'Off'], ['on', 'On']], settings.hints ? 'on' : 'off')}</div>
+    <h3>Sound</h3>
+    <div class="field"><label>Volume</label><input type="range" min="0" max="1" step="0.05" value="${settings.volume}" data-range="volume" /></div>
+    <div class="btn-row"><button class="btn" data-act="done">Done</button></div>
+  `);
+  on(panel, '.seg button', (el) => {
+    const name = el.parentElement!.dataset.seg!;
+    el.parentElement!.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el));
+    if (name === 'solShade') settings.solShade = el.dataset.value === 'on';
+    if (name === 'hints') settings.hints = el.dataset.value === 'on';
+    applySettings();
+  });
+  const range = panel.querySelector<HTMLInputElement>('[data-range="volume"]')!;
+  range.addEventListener('input', () => {
+    settings.volume = Number(range.value);
+    settings.muted = false;
+    applySettings();
+  });
+  range.addEventListener('change', () => {
+    sound.unlock();
+    sound.discard();
+  });
+  on(panel, '[data-act="done"]', () => showMenu());
+}
+
+function showSolitaireRules(): void {
+  const gallery = (faces: number[]) => `<div class="gallery">${faces.map((f) => solitaireMiniTile(f, false)).join('')}</div>`;
+  const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  const panel = openPanel(
+    `
+    <div class="rules">
+    <h2>How to play</h2>
+    <p class="sub">Clear the board by taking away matching pairs of tiles.</p>
+    <h3>Open tiles</h3>
+    <ul>
+      <li>You can pick a tile only when it is open.</li>
+      <li>A tile is open when no tile lies on it, even partly, and its left side or its right side is clear.</li>
+      <li>Tap one open tile, then a second one that matches. Both leave the board.</li>
+      <li>Taking tiles away opens the tiles under and beside them.</li>
+    </ul>
+    <h3>The 144 tiles</h3>
+    <p>Dots, bamboo and characters, 1 to 9. There are four of each tile.</p>${gallery(range(0, 8))}${gallery(range(9, 17))}${gallery(range(18, 26))}
+    <p>Winds and dragons, four of each.</p>${gallery(range(27, 33))}
+    <p>Four flowers. Any flower matches any other flower.</p>${gallery(range(34, 37))}
+    <p>Four seasons. Any season matches any other season.</p>${gallery(range(38, 41))}
+    <p>Smaller boards use fewer kinds of tile.</p>
+    <h3>Winning and getting stuck</h3>
+    <ul>
+      <li>You win when the board is empty.</li>
+      <li>Every board that is dealt can be solved, but the order matters. A wrong choice can leave tiles that no longer match.</li>
+      <li>When no pair is left, Shuffle mixes the tiles on the board so that play can go on. You can also undo moves or restart the board.</li>
+      <li>Hint shows one open pair. Press it again to see another.</li>
+    </ul>
+    <h3>Keys</h3>
+    <p>H shows a hint. U or Ctrl+Z takes back a move.</p>
+    </div>
+    <div class="btn-row"><button class="btn" data-act="done">Back</button></div>
+  `,
+    true,
+  );
+  on(panel, '[data-act="done"]', () => showMenu());
+}
+
+function showSolitaireWin(game: SolitaireGame): void {
+  const best = bestResults();
+  const old = best[game.layout.id];
+  const time = Math.round(game.elapsedMs);
+  const record = !old || time < old.timeMs;
+  if (record) {
+    best[game.layout.id] = { timeMs: time, moves: game.moves };
+    save(SOL_BEST_KEY, best);
+  }
+  saveSolitaire(game);
+  sound.coins();
+  const helped = [game.hints > 0 ? `${game.hints} ${game.hints === 1 ? 'hint' : 'hints'}` : '', game.shuffles > 0 ? `${game.shuffles} ${game.shuffles === 1 ? 'shuffle' : 'shuffles'}` : ''].filter(Boolean).join(' and ');
+  const panel = openPanel(`
+    <div class="logo">
+      <h1>Board cleared</h1>
+      <p class="sub">${game.layout.name} · ${DIFFICULTY_LABEL[game.layout.difficulty]}${helped ? ` · with ${helped}` : ''}</p>
+    </div>
+    <div class="win-stats">
+      <div><small>Time</small><b>${formatTime(time)}</b></div>
+      <div><small>Moves</small><b>${game.moves}</b></div>
+      <div><small>Tiles</small><b>${game.slots.length}</b></div>
+    </div>
+    <p class="sub win-best${record ? ' record' : ''}">${record ? (old ? `New best time. The old one was ${formatTime(old.timeMs)}.` : 'Your first win on this layout.') : `Best time on this layout: ${formatTime(old.timeMs)}`}</p>
+    <div class="btn-row">
+      <button class="btn" data-act="again">Play ${game.layout.name} again</button>
+      <button class="btn plain" data-act="pick">Choose a layout</button>
+    </div>
+  `);
+  on(panel, '[data-act="again"]', () => startSolitaire(game.layout));
+  on(panel, '[data-act="pick"]', () => showLayoutPicker());
+}
+
+solitaire.onChange = saveSolitaire;
+solitaire.onWin = showSolitaireWin;
+solitaire.onRestart = confirmRestart;
+solitaire.onNew = () => showLayoutPicker();
+
 function showRules(): void {
   const gallery = (kinds: number[]) => `<div class="gallery">${kinds.map((k) => miniTile(k, false)).join('')}</div>`;
   const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
@@ -272,6 +605,7 @@ function showRules(): void {
       <li>If you later hold the tile your joker on the table stands for, you can swap them on your turn and take the joker back into your hand.</li>
       <li>A joker shown in a set on the table still costs the “No joker” tai.</li>
       <li>A discarded joker cannot be claimed.</li>
+      <li>If two players want to pong the same discard, the player who holds two real matching tiles has it. A pong that needs a joker comes second, whatever the turn order.</li>
       <li>If two players can win on the same discard, the player next in turn order wins.</li>
       <li>The hand is a draw when the wall is empty.</li>
       <li>The dealer stays dealer after a dealer win or a draw, for at most three hands in a row.</li>
@@ -533,8 +867,18 @@ window.addEventListener('beforeinstallprompt', (e) => {
   installPrompt = e as typeof installPrompt;
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && match && !match.finished && overlay.classList.contains('open') && overlay.querySelector('[data-act="resume"]')) closePanel();
+  if (mode === 'solitaire' && !overlay.classList.contains('open') && !e.altKey && !e.metaKey) {
+    const key = e.key.toLowerCase();
+    if (key === 'h' && !e.ctrlKey) solitaire.hint();
+    if ((key === 'u' && !e.ctrlKey) || (key === 'z' && e.ctrlKey)) solitaire.undo();
+  }
+  const playing = mode === 'solitaire' ? solitaire.game !== null && !solitaire.game.solved : match !== null && !match.finished;
+  if (e.key === 'Escape' && playing && overlay.classList.contains('open') && overlay.querySelector('[data-act="resume"]')) closePanel();
+});
+
+window.addEventListener('pagehide', () => {
+  if (solitaire.game) saveSolitaire(solitaire.game);
 });
 
 registerSW({ immediate: true });
-showMenu();
+showHome();

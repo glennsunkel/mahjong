@@ -11,6 +11,7 @@ for (const [name, w, h] of [['desktop', 1366, 768], ['phone', 390, 844]]) {
   await page.goto(url);
   await page.evaluate(() => localStorage.setItem('mahjong3.settings', JSON.stringify({ speed: 0.6, muted: true })));
   await page.reload();
+  await page.click('[data-game="three"]');
   await page.waitForSelector('[data-act="new"]');
   await page.screenshot({ path: `${out}/${name}-1-menu.png` });
   await page.click('[data-act="new"]');

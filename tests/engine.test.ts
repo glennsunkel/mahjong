@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decompose, isComplete, shanten } from '../src/engine/hand';
 import { scoreHand, basePoints } from '../src/engine/scoring';
-import { advanceMatch, chowOptions, claimOptions, evaluateWin, jokerStandsFor, kongOptions, newMatch, swapOptions, playHand, type Agent, type GameEvent, type HandResult, type HandState } from '../src/engine/game';
+import { advanceMatch, chowOptions, claimOptions, evaluateWin, jokerStandsFor, kongOptions, newMatch, strongestSetClaim, swapOptions, playHand, type Agent, type GameEvent, type HandResult, type HandState } from '../src/engine/game';
 import { createBot, type Skill } from '../src/engine/bot';
 import { EAST, GREEN, JOKER, NORTH, RED, SOUTH, TOTAL_TILES, WHITE, buildTiles, isBonus, seededRng, type Tile } from '../src/engine/tiles';
 
@@ -305,4 +305,21 @@ describe('taking a joker back from a set on the table', () => {
     }
     expect(swaps).toBeGreaterThan(3);
   }, 20000);
+});
+
+describe('two players can pong the same discard', () => {
+  const discard = { id: 99, kind: RED };
+  const answerFor = (seat: number, kinds: number[]) => {
+    const state = tableWith(kinds);
+    return { seat, options: claimOptions(state, 1, discard, 0), action: { type: 'pong' } as const };
+  };
+  const withJoker = [RED, JOKER, 0, 1, 2, 3, 4, 5, 6, 7, 8, EAST, SOUTH];
+  const withPair = [RED, RED, 0, 1, 2, 3, 4, 5, 6, 7, 8, EAST, SOUTH];
+  it('gives the tile to the player with two real tiles, even when the joker player is next in turn order', () => {
+    expect(strongestSetClaim([answerFor(1, withJoker), answerFor(2, withPair)])?.seat).toBe(2);
+    expect(strongestSetClaim([answerFor(1, withPair), answerFor(2, withJoker)])?.seat).toBe(1);
+  });
+  it('falls back to turn order when both would use a joker', () => {
+    expect(strongestSetClaim([answerFor(1, withJoker), answerFor(2, withJoker)])?.seat).toBe(1);
+  });
 });
