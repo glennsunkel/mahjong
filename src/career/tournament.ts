@@ -11,6 +11,7 @@ import type { Rng } from '../engine/tiles';
 import { TOURNAMENT, TOURNAMENTS, type AchievementDef, type Rank, type TournamentDef } from './config';
 import { YOU, awardAchievements, isLast, pay, person, rankOf, tallyGame, tallyHand, worldRank, formatMoney, type Access, type Career } from './career';
 import { ROSTER, rosterPlayer, type RosterPlayer } from './roster';
+import { eventAccess, eventById, onGame, onTournamentDone, onTournamentEntered } from './depth';
 
 export interface TableResult {
   /** The three players. The player's own table lists the player first. */
@@ -33,6 +34,8 @@ export interface TournamentState {
   tablesWon: number;
   handReputation: number;
   wasLast: boolean;
+  /** True once the player has discarded a winning tile at the table being played. */
+  dealtIn?: boolean;
 }
 
 /** Plays a table of computer players and returns what each one is up or down. */
@@ -68,7 +71,11 @@ export interface StageOutcome {
   outcome: TournamentOutcome | null;
 }
 
-export const tournamentById = (id: string): TournamentDef | undefined => TOURNAMENTS.find((t) => t.id === id);
+/** A ladder tournament or a calendar event. */
+export const tournamentById = (id: string): TournamentDef | undefined => TOURNAMENTS.find((t) => t.id === id) ?? eventById(id);
+
+/** How grand an event is, 0 to 9: its place in the ladder, or the tier of a calendar event. */
+export const tierOf = (def: TournamentDef): number => def.special?.tier ?? Math.max(0, TOURNAMENTS.indexOf(def));
 
 export function stageName(def: TournamentDef, stage: number): string {
   const last = def.stageRounds.length - 1;
@@ -82,6 +89,7 @@ export const roundsText = (rounds: number): string => (rounds === 1 ? 'East roun
 export const prizeFor = (def: TournamentDef, place: number): number => Math.round(def.firstPrize * (TOURNAMENT.prizeShare[place - 1] ?? 0));
 
 export function tournamentAccess(career: Career, def: TournamentDef): Access {
+  if (def.special) return eventAccess(career, def);
   const index = TOURNAMENTS.indexOf(def);
   const before = TOURNAMENTS[index - 1];
   if (before && !career.trophies[before.id]) return { open: false, reason: `Win the ${before.name} to be invited.` };
@@ -107,6 +115,15 @@ function shuffle<T>(items: T[], rng: Rng): T[] {
 
 /** Picks the computer players for a tournament: from the invited levels first, then the nearest levels. */
 export function pickField(def: TournamentDef, rng: Rng): string[] {
+  if (def.special?.fieldIds) return [...def.special.fieldIds];
+  if (def.special?.home) {
+    // A city event is for the players who live there. Visitors fill the seats that are left.
+    const local = (p: RosterPlayer) => (p.id.startsWith(def.special!.home!) ? 0 : 1);
+    return shuffle(ROSTER, rng)
+      .sort((a, b) => local(a) - local(b))
+      .slice(0, def.players - 1)
+      .map((p) => p.id);
+  }
   const lo = skillRank(def.field[0]);
   const hi = skillRank(def.field[1]);
   const distance = (p: RosterPlayer) => Math.max(0, lo - skillRank(p.skill), skillRank(p.skill) - hi);
@@ -131,8 +148,9 @@ function seat(ids: string[], rng: Rng): string[][] {
 
 /** Pays the entry fee and draws the first tables. */
 export function enterTournament(career: Career, def: TournamentDef, rng: Rng, now: number): void {
-  pay(career, -def.entryFee, `${def.name} entry fee`, now);
-  career.stats.tournamentsEntered++;
+  if (def.entryFee > 0) pay(career, -def.entryFee, `${def.name} entry fee`, now);
+  if (def.special?.kind !== 'rival') career.stats.tournamentsEntered++;
+  onTournamentEntered(career, def, now);
   career.tournament = { id: def.id, stage: 0, tables: seat([YOU, ...pickField(def, rng)], rng), history: [], match: null, tablesWon: 0, handReputation: 0, wasLast: false };
 }
 
@@ -149,15 +167,17 @@ export function startTable(career: Career, match: MatchState): void {
   match.scores = match.scores.map(() => 0);
   t.match = match;
   t.wasLast = false;
+  t.dealtIn = false;
 }
 
 /** Records one finished hand at the player's table. `match` must already hold the scores after the hand. */
-export function recordTournamentHand(career: Career, result: HandResult, match: MatchState): void {
+export function recordTournamentHand(career: Career, result: HandResult, match: MatchState, now = Date.now()): void {
   const t = career.tournament;
   if (!t) return;
   t.match = match;
   // Hands at later tournaments are worth more reputation.
-  t.handReputation += tallyHand(career, result, 0) * (1 + TOURNAMENTS.findIndex((d) => d.id === t.id));
+  const def = tournamentById(t.id);
+  t.handReputation += tallyHand(career, result, 0, now) * (1 + (def ? tierOf(def) : 0));
   if (isLast(match.scores)) t.wasLast = true;
 }
 
@@ -201,6 +221,7 @@ export async function finishTable(career: Career, sim: TableSim, rng: Rng, now: 
   };
   const won = tallyGame(career, scores, rivals.map(rosterPlayer), completed, t.wasLast) && myResult.winner === YOU;
   if (won) t.tablesWon++;
+  onGame(career, { venueId: def.id, tournament: true, completed, won, money: 0, scores, opponentIds: rivals, wasLast: t.wasLast, dealtIn: t.dealtIn === true }, now);
   const tables = [myResult, ...(await playTables(def, stage, others, sim, rng))];
   t.history.push(tables);
   t.match = null;
@@ -252,7 +273,8 @@ function settleTournament(career: Career, def: TournamentDef, t: TournamentState
     if (place > 0) record.earnings += prizeFor(def, place);
     if (place === 1) record.titles++;
   }
-  for (const id of Object.keys(career.ranking)) career.ranking[id] *= TOURNAMENT.rankingFade;
+  // A private match gives no ranking points, so it does not age the ranking either.
+  if (def.rankingPoints > 0) for (const id of Object.keys(career.ranking)) career.ranking[id] *= TOURNAMENT.rankingFade;
 
   const place = placed.includes(YOU) ? placed.indexOf(YOU) + 1 : null;
   const prize = place ? prizeFor(def, place) : 0;
@@ -261,8 +283,10 @@ function settleTournament(career: Career, def: TournamentDef, t: TournamentState
     career.stats.prizeMoney += prize;
   }
   if (place && def.players >= 27) career.stats.finals++;
-  const opened = place === 1 && !career.trophies[def.id] ? (TOURNAMENTS[TOURNAMENTS.indexOf(def) + 1] ?? null) : null;
-  if (place === 1) {
+  const ladder = TOURNAMENTS.indexOf(def);
+  const opened = ladder >= 0 && place === 1 && !career.trophies[def.id] ? (TOURNAMENTS[ladder + 1] ?? null) : null;
+  // A rival's match is a private game. It is not counted as a tournament and leaves no trophy.
+  if (place === 1 && def.special?.kind !== 'rival') {
     career.stats.tournamentsWon++;
     const trophy = (career.trophies[def.id] ??= { wins: 0, firstAt: now });
     trophy.wins++;
@@ -276,6 +300,7 @@ function settleTournament(career: Career, def: TournamentDef, t: TournamentState
   career.recent.unshift({ at: now, venueId: def.id, venueName: def.name, place: place ?? 0, money: prize - def.entryFee, reputation });
   career.recent.length = Math.min(career.recent.length, 12);
   career.tournament = null;
+  onTournamentDone(career, def, place, prize, now);
 
   return {
     def,

@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { withoutChallenges } from './helpers';
 import { newMatch } from '../src/engine/game';
 import { SKILLS, STYLES, SKILL_PROFILES, STYLE_PROFILES, skillRank } from '../src/engine/personalities';
 import { seededRng } from '../src/engine/tiles';
 import { ACHIEVEMENTS, TOURNAMENTS, VENUES } from '../src/career/config';
 import { CATALOGUE } from '../src/career/catalogue';
+import { DESTINATIONS } from '../src/career/world';
 import { YOU, newCareer, opponentsOf, upgradeCareer, worldRank, worldRanking, type Career } from '../src/career/career';
 import { ROSTER, rosterPlayer } from '../src/career/roster';
 import { makeTableSim } from '../src/career/simulate';
 import { enterTournament, finishTable, pickField, playsAs, prizeFor, stageName, startTable, tableOpponents, tournamentAccess, tournamentById, type TableSim } from '../src/career/tournament';
 
-const fresh = (): Career => newCareer('Glenn', 13, 'jade', 'wood-green', 1000);
+const fresh = (): Career => withoutChallenges(newCareer('Glenn', 13, 'jade', 'wood-green', 1000));
 const def = (id: string) => tournamentById(id)!;
 /** The stronger player always wins the table. */
 const bySkill: TableSim = async (players) => players.map((p, i) => skillRank(p.skill) * 100 - i);
@@ -166,14 +168,15 @@ describe('playing a tournament', () => {
     const c = fresh();
     const out = await win(c, 'rookie-cup');
     expect(out).toMatchObject({ place: 1, prize: 500, champion: YOU });
-    expect(c.wallet).toBe(5000 - 100 + 500);
+    // The win was with a basic tile set, which is also a milestone worth $2,500.
+    expect(c.wallet).toBe(5000 - 100 + 500 + 2500);
     expect(c.trophies['rookie-cup']).toMatchObject({ wins: 1 });
     expect(out.opened?.id).toBe('neighbourhood-open');
     expect(tournamentAccess(c, def('neighbourhood-open')).open).toBe(true);
     expect(c.stats).toMatchObject({ tournamentsWon: 1, prizeMoney: 500 });
     expect(out.reputation).toBeGreaterThanOrEqual(def('rookie-cup').reputation);
     expect(out.achievements.map((a) => a.id)).toContain('on-the-board');
-    expect(c.ledger.map((e) => e.label)).toEqual(['Rookie Cup prize', 'Rookie Cup entry fee', 'Starting money']);
+    expect(c.ledger.map((e) => e.label)).toEqual(['Milestone: Plain and Simple', 'Rookie Cup prize', 'Rookie Cup entry fee', 'Starting money']);
   });
 
   it('pays half for second place at the final table', async () => {
@@ -258,6 +261,8 @@ describe('achievements and older saves', () => {
     c.rankBest = 1;
     for (const t of TOURNAMENTS) await win(c, t.id);
     c.stats.bestBeaten = 5;
+    // A win in every destination, for the Globetrotter.
+    for (const d of DESTINATIONS) c.cityWins[d.code] = 1;
     // Twenty bought items, for the Collector.
     for (let n = 0; n < 20; n++) c.owned[CATALOGUE.filter((i) => i.price > 0)[n].id] = 1;
     await win(c, 'rookie-cup');

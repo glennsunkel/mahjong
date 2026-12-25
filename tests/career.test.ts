@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { withoutChallenges } from './helpers';
 import { newMatch, type HandResult, type MatchState } from '../src/engine/game';
 import { CAREER, RANKS, VENUES } from '../src/career/config';
 import { RECOVERY_VENUE, buyIn, formatMoney, isCareer, needsRecovery, newCareer, nextRank, placeOf, rankOf, recordHand, settleGame, startGame, venueAccess, venueById, type Career } from '../src/career/career';
 
-const fresh = (): Career => newCareer('Glenn', 13, 'jade', 'wood-green', 1000);
+const fresh = (): Career => withoutChallenges(newCareer('Glenn', 13, 'jade', 'wood-green', 1000));
 const venue = (id: string) => venueById(id)!;
 
 function hand(payments: number[], winner: number | null, discarder: number | null, tai = 3): HandResult {
@@ -16,7 +17,7 @@ function play(career: Career, venueId: string, hands: HandResult[], finished = t
   startGame(career, venue(venueId), match);
   for (const h of hands) {
     h.payments.forEach((p, s) => (match.scores[s] += p));
-    recordHand(career, h, match);
+    recordHand(career, h, match, 1500);
   }
   match.finished = finished;
   return settleGame(career, 2000)!;

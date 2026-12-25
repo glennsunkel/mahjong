@@ -9,6 +9,9 @@ import { ROSTER, rosterPlayer } from './roster';
 import type { Item } from './catalogue';
 import { homeVenue, using } from './shop';
 import { createShopScreens } from './shopScreens';
+import { createDepthScreens, newsHtml } from './depthScreens';
+import { cityVenue, cityVenueId } from './depth';
+import { DESTINATIONS } from './world';
 import { playsAs, prizeFor, roundsText, stageName, tableOpponents, tournamentAccess, tournamentById, type StageOutcome, type TableResult, type TournamentOutcome } from './tournament';
 
 export interface CareerHost {
@@ -157,7 +160,10 @@ export function createCareerScreens(host: CareerHost) {
   function showDashboard(slot: number): void {
     const career = read(slot);
     if (!career) return showSlots();
+    if (career.review) return depth.showReview(slot);
     const active = career.active && venueById(career.active.venueId, career);
+    const news = newsHtml(career);
+    if (news) write(slot, career);
     const event = career.tournament && tournamentById(career.tournament.id);
     const recent = career.recent
       .slice(0, 5)
@@ -166,6 +172,8 @@ export function createCareerScreens(host: CareerHost) {
     const panel = openPanel(
       `
       ${header(career)}
+      <p class="season-line" data-season>${depth.seasonLine(career)}</p>
+      ${news}
       ${
         active
           ? `<div class="notice"><span>You left a game at ${esc(active.name)}. You are ${formatMoney(career.active!.match.scores[0] * pointMoney(active), true)} at hand ${career.active!.match.handNumber}.</span>
@@ -176,9 +184,16 @@ export function createCareerScreens(host: CareerHost) {
       <div class="btn-col">
         ${active || event ? '' : `<button class="btn green" data-act="play">Play a casual game</button>`}
         ${event ? '' : `<button class="btn gold" data-act="tournaments">Tournaments</button>`}
+      </div>
+      <div class="btn-grid">
+        <button class="btn plain" data-act="calendar">Season calendar</button>
+        <button class="btn plain" data-act="map">World map</button>
+        <button class="btn plain" data-act="challenges">Challenges</button>
+        <button class="btn plain" data-act="rivals">Rivals</button>
+        <button class="btn plain" data-act="sponsors">Sponsors</button>
+        <button class="btn plain" data-act="rankings">World ranking</button>
         <button class="btn plain" data-act="room">My Mahjong room</button>
         <button class="btn plain" data-act="shop">Shop</button>
-        <button class="btn plain" data-act="rankings">World ranking</button>
         <button class="btn plain" data-act="cabinet">Trophies and achievements</button>
         <button class="btn plain" data-act="stats">Career statistics</button>
         <button class="btn plain" data-act="ledger">Money in and out</button>
@@ -205,6 +220,16 @@ export function createCareerScreens(host: CareerHost) {
           return showHub(slot);
         case 'tournaments':
           return showTournaments(slot);
+        case 'calendar':
+          return depth.showCalendar(slot);
+        case 'map':
+          return depth.showMap(slot);
+        case 'challenges':
+          return depth.showChallenges(slot);
+        case 'rivals':
+          return depth.showRivals(slot);
+        case 'sponsors':
+          return depth.showSponsors(slot);
         case 'room':
           return shop.showRoom(slot);
         case 'shop':
@@ -271,6 +296,8 @@ export function createCareerScreens(host: CareerHost) {
     if (!career) return showSlots();
     const promoted = s.rankAfter.level > s.rankBefore.level;
     const free = s.venueId === RECOVERY_VENUE.id;
+    const news = newsHtml(career);
+    if (news) write(slot, career);
     const panel = openPanel(`
       <div class="logo"><h1>${s.place === 1 ? 'You won the game' : `You finished ${place(s.place)}`}</h1><p class="sub">${esc(s.venueName)}</p></div>
       <ul class="lines">
@@ -282,6 +309,7 @@ export function createCareerScreens(host: CareerHost) {
       ${promoted ? `<p class="notice good">New rank: <b>${s.rankAfter.name}</b>.${s.opened.length ? ` ${s.opened.map((v) => esc(v.name)).join(' and ')} will now let you in.` : ''}</p>` : ''}
       ${needsRecovery(career) ? `<p class="notice">You cannot afford a seat at any venue now. Free community games will get you back on your feet.</p>` : ''}
       ${earned(s.achievements)}
+      ${news}
       <div class="btn-row">
         <button class="btn plain" data-act="home">Career</button>
         <button class="btn" data-act="again">Play again</button>
@@ -297,7 +325,7 @@ export function createCareerScreens(host: CareerHost) {
     if (!career) return showSlots();
     const st = career.stats;
     const line = (label: string, value: string) => `<li><span>${label}</span><span>${value}</span></li>`;
-    const venues = [{ ...homeVenue(career), name: 'Home games' }, ...VENUES, RECOVERY_VENUE]
+    const venues = [{ ...homeVenue(career), name: 'Home games' }, ...VENUES, RECOVERY_VENUE, ...DESTINATIONS.map((d) => ({ id: cityVenueId(d.code), name: cityVenue(d, ['', '']).name }))]
       .filter((v) => st.venues[v.id])
       .map((v) => `<li><span>${esc(v.name)}</span><span>${st.venues[v.id].wins} of ${st.venues[v.id].games}</span><span class="${signedClass(st.venues[v.id].net)}">${formatMoney(st.venues[v.id].net, true)}</span></li>`)
       .join('');
@@ -396,12 +424,13 @@ export function createCareerScreens(host: CareerHost) {
     const panel = openPanel(
       `
       <h2>Tournaments</h2>
-      <p class="sub">Tables of three. The highest score at each table goes through. Win a tournament to be invited to the next one. Your balance is ${formatMoney(career.wallet)}; only the entry fee and the prize touch it.</p>
+      <p class="sub">This is the ladder: ten tournaments that can be entered on any day. City events and invitationals are in the season calendar. Tables of three. The highest score at each table goes through. Win a tournament to be invited to the next one. Your balance is ${formatMoney(career.wallet)}; only the entry fee and the prize touch it.</p>
       <div class="venues">${rows}</div>
-      <div class="btn-row"><button class="btn plain" data-act="back">Back</button></div>
+      <div class="btn-row"><button class="btn plain" data-act="back">Back</button><button class="btn plain" data-act="calendar">Season calendar</button></div>
     `,
       true,
     );
+    on(panel, '[data-act="calendar"]', () => depth.showCalendar(slot));
     on(panel, '[data-enter]', (el) => {
       const def = tournamentById(el.dataset.enter!);
       if (!def) return;
@@ -500,6 +529,8 @@ export function createCareerScreens(host: CareerHost) {
     if (!career) return showSlots();
     const title = o.place === 1 ? `You won the ${o.def.name}` : o.place ? `${place(o.place)} place` : `Out in the ${stageName(o.def, o.stage).toLowerCase()}`;
     const moved = o.worldBefore - o.worldAfter;
+    const news = newsHtml(career);
+    if (news) write(slot, career);
     const panel = openPanel(`
       <div class="logo">${o.place === 1 ? `<div class="trophy">${trophySvg()}</div>` : ''}<h1>${esc(title)}</h1><p class="sub">${esc(o.def.name)} · champion: ${nameOf(career, o.champion)}</p></div>
       <h3>Final table</h3>
@@ -513,14 +544,15 @@ export function createCareerScreens(host: CareerHost) {
       ${o.rankAfter.level > o.rankBefore.level ? `<p class="notice good">New rank: <b>${o.rankAfter.name}</b>.</p>` : ''}
       ${o.opened ? `<p class="notice good">You are invited to the <b>${esc(o.opened.name)}</b>.</p>` : ''}
       ${earned(o.achievements)}
+      ${news}
       <div class="btn-row">
         <button class="btn plain" data-act="home">Career</button>
-        <button class="btn" data-act="more">Tournaments</button>
+        <button class="btn" data-act="more">${o.def.special ? 'Season calendar' : 'Tournaments'}</button>
       </div>
     `);
     if (o.prize > 0) host.coins();
     on(panel, '[data-act="home"]', () => showDashboard(slot));
-    on(panel, '[data-act="more"]', () => showTournaments(slot));
+    on(panel, '[data-act="more"]', () => (o.def.special ? depth.showCalendar(slot) : showTournaments(slot)));
   }
 
   function showRankings(slot: number): void {
@@ -562,6 +594,7 @@ export function createCareerScreens(host: CareerHost) {
       const t = career.trophies[def.id];
       return `<div class="cup${t ? '' : ' none'}">${trophySvg()}<b>${esc(def.name)}</b><span>${t ? `${t.wins === 1 ? 'Won' : `Won ${t.wins} times`} · first on ${date(t.firstAt)}` : 'Not won yet'}</span></div>`;
     }).join('');
+    const events = depth.eventTrophies(career);
     const list = ACHIEVEMENTS.map((a) => {
       const at = career.achievements[a.id];
       return `<li class="${at ? 'done' : ''}"><span><b>${esc(a.name)}</b><small>${esc(a.text)}</small></span><span>${at ? date(at) : '—'}</span></li>`;
@@ -569,8 +602,9 @@ export function createCareerScreens(host: CareerHost) {
     const panel = openPanel(
       `
       <h2>Trophies and achievements</h2>
-      <h3>Trophy cabinet · ${Object.keys(career.trophies).length} of ${TOURNAMENTS.length}</h3>
+      <h3>Trophy cabinet · ${TOURNAMENTS.filter((t) => career.trophies[t.id]).length} of ${TOURNAMENTS.length}</h3>
       <div class="cups">${trophies}</div>
+      ${events.length ? `<h3>Event trophies · ${events.length}</h3><div class="cups">${events.map((e) => `<div class="cup">${trophySvg()}<b>${esc(e.def.name)}</b><span>${e.wins === 1 ? 'Won' : `Won ${e.wins} times`}</span></div>`).join('')}</div>` : ''}
       <h3>Achievements · ${Object.keys(career.achievements).length} of ${ACHIEVEMENTS.length}</h3>
       <ul class="lines achievements">${list}</ul>
       <div class="btn-row"><button class="btn plain" data-act="back">Back</button></div>
@@ -581,6 +615,7 @@ export function createCareerScreens(host: CareerHost) {
   }
 
   const shop = createShopScreens({ host, read, write, header, showDashboard, showSlots });
+  const depth = createDepthScreens({ host, read, write, header, showDashboard, showSlots, showHub, showTournaments });
 
   return { showSlots, showDashboard, showSettlement, showHub, showStage, showWaiting, showShop: shop.showShop, showRoom: shop.showRoom };
 }

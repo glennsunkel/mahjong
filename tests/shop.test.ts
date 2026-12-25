@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { withoutChallenges } from './helpers';
 import { newMatch } from '../src/engine/game';
 import { ACHIEVEMENTS, CAREER, RANKS, TOURNAMENTS, VENUES } from '../src/career/config';
 import { CATALOGUE, COLLECTOR_ITEMS, DEFAULT_ITEM, RARITY_LABEL, SHOP_PAGES, type Slot } from '../src/career/catalogue';
 import { awardAchievements, buyIn, newCareer, settleGame, startGame, upgradeCareer, venueAccess, venueById, type Career } from '../src/career/career';
 import { HOME_ID, boughtCount, buy, canBuy, decorOf, homeVenue, itemById, itemsOf, owns, use, using } from '../src/career/shop';
 import { rosterByName } from '../src/career/roster';
+import { SPECIAL_EVENTS } from '../src/career/world';
 
-const fresh = (): Career => newCareer('Glenn', 13, 'indigo', 'wood-red', 1000);
+const fresh = (): Career => withoutChallenges(newCareer('Glenn', 13, 'indigo', 'wood-red', 1000));
 const item = (id: string) => itemById(id)!;
 
 describe('the catalogue', () => {
@@ -45,10 +47,10 @@ describe('the catalogue', () => {
   it('names a real tournament, achievement or rank for every earned item', () => {
     for (const i of CATALOGUE.filter((x) => x.earned)) {
       const e = i.earned!;
-      if (e.trophy) expect(TOURNAMENTS.some((t) => t.id === e.trophy), i.id).toBe(true);
+      if (e.trophy) expect(TOURNAMENTS.some((t) => t.id === e.trophy) || SPECIAL_EVENTS.some((t) => t.id === e.trophy), i.id).toBe(true);
       if (e.achievement) expect(ACHIEVEMENTS.some((a) => a.id === e.achievement), i.id).toBe(true);
       if (e.rank) expect(e.rank, i.id).toBeLessThanOrEqual(RANKS.length);
-      expect(!!e.trophy || !!e.achievement || !!e.rank, i.id).toBe(true);
+      expect(!!e.trophy || !!e.achievement || !!e.rank || !!e.gift, i.id).toBe(true);
     }
   });
 

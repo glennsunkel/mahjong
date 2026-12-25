@@ -1526,3 +1526,34 @@ p.account-line { display: block; text-align: center; }
   .item .venue-text { flex-basis: calc(100% - 60px); }
   .item .btn, .item .lock { margin-left: auto; }
 }
+
+.avatar.frame-dragon .mini-tile { box-shadow: 0 0 0 2.5px #c9302a, 0 0 0 5px #2f8a57, 0 0 0 6.5px #d9b45a, 0 3px 6px rgba(0, 0, 0, 0.35); }
+.avatar.frame-silk .mini-tile { box-shadow: 0 0 0 2px #f4f6fa, 0 0 0 4.5px #9aa3b5, 0 0 0 6px #e3e7ef, 0 0 12px rgba(220, 228, 245, 0.9); }
+
+/* ---------- career: seasons, map, rivals, sponsors, challenges ---------- */
+.season-line { margin: -6px 0 10px; font-size: 13.5px; color: #6b5338; }
+.btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.btn-grid .btn { min-width: 0; padding-left: 8px; padding-right: 8px; }
+.season-bar { margin: 8px 0 12px; }
+.day { flex: none; width: 58px; text-align: center; font-family: 'Marcellus', Georgia, serif; font-size: 17px; color: #5c120d; font-variant-numeric: tabular-nums; }
+.day small { display: block; font-family: system-ui, sans-serif; font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: #6b5338; }
+.venue .won { color: #0f6a3d; }
+.venue.chosen { border-color: #8c1610; box-shadow: 0 0 0 2px rgba(140, 22, 16, 0.25); }
+.map { margin: 10px 0; border-radius: 14px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3), 0 6px 16px rgba(0, 0, 0, 0.3); line-height: 0; }
+.map svg { display: block; width: 100%; height: auto; }
+.map text { font-family: system-ui, sans-serif; font-size: 9.5px; font-weight: 600; fill: #3a2408; paint-order: stroke; stroke: rgba(255, 253, 245, 0.85); stroke-width: 2.5px; }
+.map-pin text { pointer-events: none; }
+.map .map-note { font-size: 6.5px; font-weight: 500; stroke-width: 1.5px; }
+.map-pin { cursor: pointer; outline: none; }
+.map-pin .dot { fill: #b4231c; stroke: #f1dc9c; stroke-width: 2; }
+.map-pin.locked .dot { fill: #8a8f98; stroke: #e6e2da; }
+.map-pin.locked text { fill: #6b6f78; }
+.map-pin.chosen .dot, .map-pin:focus-visible .dot { stroke: #1b2230; stroke-width: 3; }
+.rival { margin: 12px 0; padding: 10px; border-radius: 14px; border: 1px solid rgba(92, 18, 13, 0.25); background: rgba(255, 253, 245, 0.5); }
+.rival .venue { border: none; background: none; padding: 0 0 6px; }
+.rival .lines { margin: 0; }
+@media (max-width: 420px) {
+  .btn-grid { gap: 8px; }
+  .btn-grid .btn { font-size: 14.5px; }
+  .day { width: 46px; font-size: 15px; }
+}

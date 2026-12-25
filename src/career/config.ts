@@ -195,7 +195,7 @@ export const STARTER_TILES: BackChoice[] = [
 ];
 
 /** Parts of the career document that are planned for later versions. They are shown as not built yet. */
-export const LATER: string[] = ['World map', 'Rivals', 'Seasons', 'Sponsorships', 'My club'];
+export const LATER: string[] = ['My club', 'Club tournaments', 'Legendary opponents', 'Hall of Fame', 'Title defences'];
 
 // ------------------------------------------------------------------ tournaments
 
@@ -219,6 +219,23 @@ export interface TournamentDef {
   rankingPoints: number;
   /** A major championship. Winning all of them is the Living Legend achievement. */
   major: boolean;
+  /** Set for an event of the season calendar. The ten tournaments of the ladder do not have it. */
+  special?: SpecialEvent;
+}
+
+/** What makes a calendar event different from a ladder tournament. The events are in world.ts. */
+export interface SpecialEvent {
+  kind: 'city' | 'invitational' | 'rival';
+  /** The first and the last day of the season the event can be entered. */
+  days: [number, number];
+  /** City event: the destination, by its code. Its field is the local players. */
+  home?: string;
+  /** Invitational: the reputation that brings an invitation. */
+  reputation?: number;
+  /** Rival match: the two computer players at the table. */
+  fieldIds?: string[];
+  /** How grand the event is, 0 to 9. It sets the venue it is held at and what a hand is worth in reputation. */
+  tier: number;
 }
 
 export const TOURNAMENT = {
@@ -273,5 +290,6 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'number-one', name: 'Number One', text: 'Reach first place in the world ranking.' },
   { id: 'world-champion', name: 'World Champion', text: 'Win the World Mahjong Championship.' },
   { id: 'collector', name: 'Collector', text: 'Buy 20 items in the shop.' },
+  { id: 'globetrotter', name: 'Globetrotter', text: 'Win a game in every destination of the world map.' },
   { id: 'living-legend', name: 'Living Legend', text: 'Win every major championship.' },
 ];

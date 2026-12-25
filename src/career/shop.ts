@@ -2,7 +2,8 @@
  * Shop rules: what a career owns, what it may buy, and what it is using.
  * The items and their prices are in catalogue.ts.
  */
-import { ACHIEVEMENTS, RANKS, TOURNAMENTS, VENUES, type Venue } from './config';
+import { ACHIEVEMENTS, RANKS, VENUES, type Venue } from './config';
+import { eventName } from './depth';
 import { CATALOGUE, DEFAULT_ITEM, type Item, type Slot } from './catalogue';
 import { formatMoney, rankOf, spend, type Access, type Career } from './career';
 
@@ -20,13 +21,15 @@ function earnedNow(career: Career, item: Item): boolean {
   if (e.trophy) return !!career.trophies[e.trophy];
   if (e.achievement) return !!career.achievements[e.achievement];
   if (e.rank) return rankOf(career.reputation).level >= e.rank;
+  if (e.gift) return !!career.owned[item.id];
   return false;
 }
 
 /** How an earned item is earned, in words. */
 export function earnedText(item: Item): string {
   const e = item.earned;
-  if (e?.trophy) return `Awarded for winning the ${TOURNAMENTS.find((t) => t.id === e.trophy)?.name ?? 'tournament'}.`;
+  if (e?.gift) return e.gift;
+  if (e?.trophy) return `Awarded for winning the ${eventName(e.trophy)}.`;
   if (e?.achievement) return `Awarded for the achievement ${ACHIEVEMENTS.find((a) => a.id === e.achievement)?.name ?? ''}.`;
   if (e?.rank) return `Awarded at the rank ${RANKS[e.rank - 1].name}.`;
   return '';
@@ -39,7 +42,7 @@ export function owns(career: Career, item: Item): boolean {
 }
 
 /** How many items the career has paid for. */
-export const boughtCount = (career: Career): number => Object.keys(career.owned ?? {}).filter((id) => BY_ID.has(id)).length;
+export const boughtCount = (career: Career): number => Object.keys(career.owned ?? {}).filter((id) => (BY_ID.get(id)?.price ?? 0) > 0).length;
 
 export function canBuy(career: Career, item: Item): Access {
   if (owns(career, item)) return { open: false, reason: 'You own this.' };

@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "glyphs": "node scripts/build-glyphs.mjs",
     "icons": "node scripts/build-icons.mjs",
-    "check:browser": "node scripts/check-peek.mjs && node scripts/check-take.mjs && node scripts/check-swap.mjs && node scripts/check-solitaire.mjs && node scripts/check-career.mjs && node scripts/check-tournament.mjs && node scripts/check-shop.mjs"
+    "check:browser": "node scripts/check-peek.mjs && node scripts/check-take.mjs && node scripts/check-swap.mjs && node scripts/check-solitaire.mjs && node scripts/check-career.mjs && node scripts/check-tournament.mjs && node scripts/check-shop.mjs && node scripts/check-depth.mjs"
   },
   "devDependencies": {
     "@aws-amplify/backend": "^1.25.1",

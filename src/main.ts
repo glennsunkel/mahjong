@@ -25,13 +25,13 @@ import { closePanel, esc, initPanel, on, openPanel } from './ui/panel';
 import { SaveStore, memoryStorage, type KeyValue, type SyncState } from './save/store';
 import { combineBest, combineSettings } from './save/merge';
 import { createAccount, rememberedUser, type AccountUser } from './save/account';
-import { CAREER, TOURNAMENTS, VENUES, type TournamentDef, type Venue } from './career/config';
+import { CAREER, VENUES, type TournamentDef, type Venue } from './career/config';
 import { HOME_ID, using } from './career/shop';
 import type { WinStyle } from './ui/audio';
 import { careerKey, formatMoney, opponentsOf, pointMoney, recordHand, settleGame, startGame, type Career } from './career/career';
 import type { RosterPlayer } from './career/roster';
 import { makeTableSim } from './career/simulate';
-import { enterTournament, finishTable, playsAs, recordTournamentHand, stageName, startTable, tableOpponents, tournamentById } from './career/tournament';
+import { enterTournament, finishTable, playsAs, recordTournamentHand, stageName, startTable, tableOpponents, tierOf, tournamentById } from './career/tournament';
 import { createCareerScreens } from './career/screens';
 
 interface Settings {
@@ -932,7 +932,7 @@ async function runMatch(m: MatchState, run: CareerRun | null = null): Promise<vo
     careerRun = run;
     NAMES.splice(0, NAMES.length, run.career.name, run.opponents[0].name, run.opponents[1].name);
     // A tournament is held at a venue that fits its size.
-    applyLook({ career: run.career, venue: run.venue ?? VENUES[Math.min(VENUES.length - 1, TOURNAMENTS.indexOf(run.event!))] });
+    applyLook({ career: run.career, venue: run.venue ?? VENUES[Math.min(VENUES.length - 1, tierOf(run.event!))] });
     applySettings();
   }
   const persist = () => (run ? save(careerKey(run.slot), run.career) : save(MATCH_KEY, m));

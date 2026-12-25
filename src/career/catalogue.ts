@@ -26,6 +26,8 @@ export interface Unlock {
   achievement?: string;
   /** Career rank level. */
   rank?: number;
+  /** The item is handed over by somebody, for example a sponsor. The text says by whom and for what. */
+  gift?: string;
 }
 
 export interface Item {
@@ -123,6 +125,8 @@ const TILE_SETS: Item[] = [
   { id: 'crystal', slot: 'tiles', name: 'Crystal tiles', text: 'Clear blue crystal that catches the lamp light.', rarity: 'epic', price: 150000, back: ['#9fd3e6', '#4c8fae'], face: ['#ffffff', '#eefaff', '#cfeaf5'], edge: ['#b9dcea', '#84b6cb'], glow: 'rgba(160, 220, 255, 0.4)', pitch: 1.2 },
   { id: 'dragon', slot: 'tiles', name: 'Imperial dragon tiles', text: 'Imperial red and gold. Made for an emperor, the seller says.', rarity: 'legendary', price: 400000, back: ['#b3161b', '#5c070a'], face: ['#fffaf0', '#f7ecd2', '#ecd9a8'], edge: ['#dcc27a', '#b0913c'], trim: '#f1c85a', pitch: 0.96 },
   { id: 'neon', slot: 'tiles', name: 'Futuristic neon tiles', text: 'Dark backs with a line of light around every tile.', rarity: 'legendary', price: 600000, back: ['#1b1040', '#0a0620'], face: ['#ffffff', '#f2f6ff', '#dde4fb'], edge: ['#3a2b7a', '#1b1040'], trim: '#3df2ff', glow: 'rgba(61, 242, 255, 0.55)', pitch: 1.15 },
+  { id: 'sponsor-bamboo', slot: 'tiles', name: 'Golden Bamboo tiles', text: 'The house set of the Golden Bamboo Tile Company, with their gold line.', rarity: 'rare', price: 0, earned: { gift: 'Given by the Golden Bamboo Tile Company when you sign with them.' }, back: ['#d9a82a', '#8f6a12'], face: ['#fffdf2', '#f6eed2', '#e6d7a6'], edge: ['#d6c59a', '#ad9866'], trim: '#c9952a', pitch: 0.92 },
+  { id: 'moon', slot: 'tiles', name: 'Moonlight tiles', text: 'Silver-white tiles, made for the Mid-Autumn Masters.', rarity: 'championship', price: 0, earned: { trophy: 'mid-autumn-masters' }, back: ['#39456b', '#141b33'], face: ['#ffffff', '#f3f5fb', '#dfe3f0'], edge: ['#c3c9dc', '#8e96b3'], trim: '#c9d2f0', glow: 'rgba(200, 212, 255, 0.4)', pitch: 1.1 },
   { id: 'championship', slot: 'tiles', name: 'Limited-edition championship tiles', text: 'Black and gold. Given only to the winner of a national title.', rarity: 'championship', price: 0, earned: { trophy: 'national-open' }, back: ['#1a1a20', '#000000'], face: IVORY, edge: ['#d9b45a', '#8a6a22'], trim: '#f1dc9c', glow: 'rgba(241, 220, 156, 0.4)', pitch: 1 },
 ];
 
@@ -137,6 +141,8 @@ const TABLES: Item[] = [
   { id: 'marble', slot: 'table', name: 'Marble table', text: 'Grey stone with a white marble rim.', rarity: 'epic', price: 50000, felt: ['#5f6b73', '#30383e'], rim: '#e8e6e0' },
   { id: 'jade-table', slot: 'table', name: 'Jade table', text: 'A rim cut from one piece of jade.', rarity: 'epic', price: 120000, felt: ['#1f7a63', '#0b4034'], rim: '#8fd9b0' },
   { id: 'automatic', slot: 'table', name: 'Automatic Mahjong table', text: 'The newest machine table, in steel and teal.', rarity: 'legendary', price: 300000, felt: ['#124a5c', '#06242e'], rim: '#59636f' },
+  { id: 'sponsor-table', slot: 'table', name: 'Jade Mountain signature table', text: 'Built for you by Jade Mountain Tables.', rarity: 'epic', price: 0, earned: { gift: 'Given by Jade Mountain Tables when you meet their goal.' }, felt: ['#22624f', '#0d332a'], rim: '#b9a16a' },
+  { id: 'emperor-table', slot: 'table', name: "The Emperor's table", text: 'Imperial yellow silk on black lacquer.', rarity: 'championship', price: 0, earned: { trophy: 'emperors-table' }, felt: ['#b8912f', '#6b4f12'], rim: '#16110a' },
   { id: 'grandmaster-table', slot: 'table', name: 'Grandmaster championship table', text: 'The final table of the Grandmasters Championship. The winner takes it home.', rarity: 'championship', price: 0, earned: { trophy: 'grandmasters-championship' }, felt: ['#3a0e16', '#17040a'], rim: '#d9b45a' },
 ];
 
@@ -153,6 +159,8 @@ const EXTRAS: Item[] = [
   { id: 'plate-brass', slot: 'nameplate', name: 'Brass nameplate', text: 'Your name on polished brass.', rarity: 'uncommon', price: 3000, colours: ['#7a5a1c', '#4a3410'], ink: '#f1dc9c' },
   { id: 'plate-lacquer', slot: 'nameplate', name: 'Red lacquer nameplate', text: 'Your name on red lacquer.', rarity: 'rare', price: 18000, colours: ['#8c1610', '#4d0a07'], ink: '#f1c85a' },
   { id: 'plate-gold', slot: 'nameplate', name: 'Personalised gold nameplate', text: 'Your name engraved on gold.', rarity: 'epic', price: 90000, colours: ['#f1dc9c', '#b8912f'], ink: '#3a2605' },
+
+  { id: 'plate-lotus', slot: 'nameplate', name: 'Lotus Club nameplate', text: 'Your name in the colours of the Lotus Mahjong Club.', rarity: 'epic', price: 0, earned: { gift: 'Given by the Lotus Mahjong Club when you meet their goal.' }, colours: ['#b0527a', '#5e2340'], ink: '#ffe3ee' },
 
   { id: 'victory-classic', slot: 'victory', name: 'Gold light', text: 'The usual light when you win a hand.', rarity: 'common', price: 0, key: 'classic' },
   { id: 'victory-jade', slot: 'victory', name: 'Jade light', text: 'A green light when you win a hand.', rarity: 'uncommon', price: 5000, key: 'jade' },
@@ -174,6 +182,9 @@ const PLAYER: Item[] = [
   { id: 'frame-gold', slot: 'frame', name: 'Gold frame', text: 'A gold line around your avatar.', rarity: 'epic', price: 70000, key: 'gold' },
   { id: 'frame-champion', slot: 'frame', name: 'Champion frame', text: 'Gold with a red inner line, for tournament winners.', rarity: 'championship', price: 0, earned: { achievement: 'on-the-board' }, key: 'champion' },
 
+  { id: 'frame-dragon', slot: 'frame', name: 'Dragon boat frame', text: 'Red and green, for the winner of the Dragon Boat Invitational.', rarity: 'championship', price: 0, earned: { trophy: 'dragon-boat-invitational' }, key: 'dragon' },
+  { id: 'frame-silk', slot: 'frame', name: 'Silk Road frame', text: 'A frame of woven silver.', rarity: 'legendary', price: 0, earned: { gift: 'Given by Silk Road Apparel when you meet their goal.' }, key: 'silk' },
+
   { id: 'title-newcomer', slot: 'title', name: 'Newcomer', text: 'Where everybody starts.', rarity: 'common', price: 0 },
   { id: 'title-regular', slot: 'title', name: 'Club Regular', text: 'For players who reach the rank Club Player.', rarity: 'uncommon', price: 0, earned: { rank: 3 } },
   { id: 'title-roller', slot: 'title', name: 'High Roller', text: 'A title for players with money to spend.', rarity: 'rare', price: 30000 },
@@ -183,11 +194,15 @@ const PLAYER: Item[] = [
   { id: 'title-world', slot: 'title', name: 'World Champion', text: 'For winning the World Mahjong Championship.', rarity: 'championship', price: 0, earned: { trophy: 'world-championship' } },
   { id: 'title-legend', slot: 'title', name: 'Living Legend', text: 'For winning every major championship.', rarity: 'championship', price: 0, earned: { achievement: 'living-legend' } },
 
+  { id: 'title-festival', slot: 'title', name: 'Festival Favourite', text: 'For winning the Lantern Festival Invitational.', rarity: 'rare', price: 0, earned: { trophy: 'lantern-invitational' } },
+  ...([['sg', 'Pride of the Lion City'], ['kl', 'King of Kuala Lumpur'], ['bk', 'Lotus of Bangkok'], ['tp', 'Night Market Hero'], ['hk', 'Harbour Master'], ['se', 'Lantern of Seoul'], ['mo', 'High Roller of Macau'], ['sh', 'Lord of the Bund'], ['tk', 'Imperial Cup Holder'], ['lv', 'Desert Champion']] as const).map(([code, name]): Item => ({ id: `title-city-${code}`, slot: 'title', name, text: 'A title only the winner of the city event may carry.', rarity: 'championship', price: 0, earned: { trophy: `city-${code}` } })),
+
   { id: 'backdrop-plain', slot: 'backdrop', name: 'Plain paper', text: 'No background.', rarity: 'common', price: 0 },
   { id: 'backdrop-teahouse', slot: 'backdrop', name: 'Tea house', text: 'Warm amber.', rarity: 'common', price: 2000, colours: ['#f6e3ae', '#e2b866'], ink: '#5c120d' },
   { id: 'backdrop-jade', slot: 'backdrop', name: 'Jade garden', text: 'Cool green.', rarity: 'uncommon', price: 8000, colours: ['#cdeedd', '#7fc7a3'], ink: '#0c3323' },
   { id: 'backdrop-night', slot: 'backdrop', name: 'City at night', text: 'Deep blue with gold lettering.', rarity: 'rare', price: 30000, colours: ['#23406b', '#11213a'], ink: '#f1dc9c' },
   { id: 'backdrop-imperial', slot: 'backdrop', name: 'Imperial red', text: 'Red with gold lettering.', rarity: 'epic', price: 100000, colours: ['#8c1610', '#4d0a07'], ink: '#f1dc9c' },
+  { id: 'backdrop-pearl', slot: 'backdrop', name: 'Grand Pearl', text: 'Pearl white with gold lettering.', rarity: 'epic', price: 0, earned: { gift: 'Given by Grand Pearl Hotels when you meet their goal.' }, colours: ['#fbf7ee', '#d9cfb8'], ink: '#7a5a1c' },
 ];
 
 const SOUND: Item[] = [
