@@ -1,17 +1,12 @@
 /**
  * Every number career mode uses is in this file, so the balance can be changed without touching the rules.
  */
-import type { Skill } from '../engine/bot';
+import type { Skill } from '../engine/personalities';
 
 export interface Rank {
   level: number;
   name: string;
   reputation: number;
-}
-
-export interface Opponent {
-  name: string;
-  skill: Skill;
 }
 
 export interface Venue {
@@ -25,8 +20,8 @@ export interface Venue {
   rank: number;
   /** Multiplies the reputation earned here. */
   reputation: number;
-  /** The two regulars the player sits down with: first the seat on the right, then the seat on the left. */
-  opponents: [Opponent, Opponent];
+  /** The two regulars the player sits down with, by their roster names: first the seat on the right, then the seat on the left. */
+  opponents: [string, string];
   /** Table felt colours for this venue: light and deep. */
   felt: [string, string];
 }
@@ -101,10 +96,7 @@ export const VENUES: Venue[] = [
     stake: 1,
     rank: 1,
     reputation: 1,
-    opponents: [
-      { name: 'Auntie Mei', skill: 'novice' },
-      { name: 'Uncle Wong', skill: 'novice' },
-    ],
+    opponents: ['Auntie Mei', 'Uncle Wong'],
     felt: ['#17593c', '#0c3323'],
   },
   {
@@ -115,10 +107,7 @@ export const VENUES: Venue[] = [
     stake: 2,
     rank: 1,
     reputation: 1.5,
-    opponents: [
-      { name: 'Ah Seng', skill: 'novice' },
-      { name: 'Madam Lim', skill: 'skilled' },
-    ],
+    opponents: ['Ah Seng', 'Madam Lim'],
     felt: ['#1f5f4a', '#0e3529'],
   },
   {
@@ -129,10 +118,7 @@ export const VENUES: Venue[] = [
     stake: 5,
     rank: 2,
     reputation: 2,
-    opponents: [
-      { name: 'Mr Tan', skill: 'skilled' },
-      { name: 'Siew Ling', skill: 'skilled' },
-    ],
+    opponents: ['Mr Tan', 'Siew Ling'],
     felt: ['#1b4f63', '#0c2b38'],
   },
   {
@@ -143,10 +129,7 @@ export const VENUES: Venue[] = [
     stake: 10,
     rank: 3,
     reputation: 3,
-    opponents: [
-      { name: 'Vincent Koh', skill: 'skilled' },
-      { name: 'Datin Rose', skill: 'skilled' },
-    ],
+    opponents: ['Vincent Koh', 'Datin Rose'],
     felt: ['#5a2330', '#33121a'],
   },
   {
@@ -157,10 +140,7 @@ export const VENUES: Venue[] = [
     stake: 20,
     rank: 4,
     reputation: 4,
-    opponents: [
-      { name: 'Kenji Mori', skill: 'skilled' },
-      { name: 'Grace Chua', skill: 'master' },
-    ],
+    opponents: ['Kenji Mori', 'Grace Chua'],
     felt: ['#23406b', '#11213a'],
   },
   {
@@ -171,10 +151,7 @@ export const VENUES: Venue[] = [
     stake: 50,
     rank: 5,
     reputation: 6,
-    opponents: [
-      { name: 'Lady Cheung', skill: 'master' },
-      { name: 'Raymond Ho', skill: 'master' },
-    ],
+    opponents: ['Lady Cheung', 'Raymond Ho'],
     felt: ['#4a2f5e', '#271733'],
   },
   {
@@ -185,10 +162,7 @@ export const VENUES: Venue[] = [
     stake: 100,
     rank: 6,
     reputation: 8,
-    opponents: [
-      { name: 'Madame Wu', skill: 'master' },
-      { name: 'The Professor', skill: 'master' },
-    ],
+    opponents: ['Carmen Yiu', 'Madame Wu'],
     felt: ['#2b2b33', '#131318'],
   },
   {
@@ -199,10 +173,7 @@ export const VENUES: Venue[] = [
     stake: 250,
     rank: 8,
     reputation: 12,
-    opponents: [
-      { name: 'Master Fong', skill: 'master' },
-      { name: 'Old Dragon Lee', skill: 'master' },
-    ],
+    opponents: ['Master Fong', 'Old Dragon Lee'],
     felt: ['#6b1d1d', '#3a0e0e'],
   },
 ];
@@ -223,4 +194,82 @@ export const STARTER_TILES: BackChoice[] = [
 ];
 
 /** Parts of the career document that are planned for later versions. They are shown as not built yet. */
-export const LATER: string[] = ['Tournaments', 'World map', 'Rankings', 'Rivals', 'Shop', 'My Mahjong room', 'Trophy cabinet', 'My club'];
+export const LATER: string[] = ['World map', 'Rivals', 'Seasons', 'Sponsorships', 'Shop', 'My Mahjong room', 'My club'];
+
+// ------------------------------------------------------------------ tournaments
+
+export interface TournamentDef {
+  id: string;
+  name: string;
+  blurb: string;
+  /** 9, 27 or 81. Every table has three players and one of them goes through. */
+  players: number;
+  entryFee: number;
+  firstPrize: number;
+  /** How long a table plays at each stage, in rounds. One round is an East round; three is a full game. */
+  stageRounds: number[];
+  /** The weakest and the strongest skill level invited. */
+  field: [Skill, Skill];
+  /** Skill levels every computer player steps up for this event, because the best bring their best game. */
+  sharpen: number;
+  /** Reputation for winning. Smaller shares are paid for the final and for each table won. */
+  reputation: number;
+  /** World ranking points for winning. */
+  rankingPoints: number;
+  /** A major championship. Winning all of them is the Living Legend achievement. */
+  major: boolean;
+}
+
+export const TOURNAMENT = {
+  /** Prize for each place at the final table, as a share of the first prize. */
+  prizeShare: [1, 0.5, 0.25],
+  /** Reputation and ranking points for each place at the final table, as a share of the winner's. */
+  placeShare: [1, 0.5, 0.3],
+  /** Share for each table won before the final. */
+  tableWinShare: 0.1,
+  /** Share for a player who goes out at the stage just before the final. */
+  semiShare: 0.15,
+  /** Everyone's ranking points are multiplied by this after each tournament, so old results fade. */
+  rankingFade: 0.97,
+  /** Ranking points a computer player starts with, for each skill level from Novice to Master. */
+  rankingSeed: [40, 120, 300, 700, 1500],
+} as const;
+
+/** In order. Winning one opens the next. */
+export const TOURNAMENTS: TournamentDef[] = [
+  { id: 'rookie-cup', name: 'Rookie Cup', blurb: 'Nine newcomers in a community hall.', players: 9, entryFee: 100, firstPrize: 500, stageRounds: [1, 1], field: ['novice', 'casual'], sharpen: 0, reputation: 40, rankingPoints: 60, major: false },
+  { id: 'neighbourhood-open', name: 'Neighbourhood Open', blurb: 'The best of the coffee shops and the corner clubs.', players: 9, entryFee: 250, firstPrize: 1250, stageRounds: [1, 1], field: ['novice', 'skilled'], sharpen: 0, reputation: 80, rankingPoints: 120, major: false },
+  { id: 'community-championship', name: 'Community Championship', blurb: 'Twenty-seven players, three stages, one cup.', players: 27, entryFee: 500, firstPrize: 7500, stageRounds: [1, 1, 1], field: ['novice', 'skilled'], sharpen: 0, reputation: 160, rankingPoints: 250, major: false },
+  { id: 'city-open', name: 'City Open', blurb: 'The city clubs send their strongest. The final is two rounds.', players: 27, entryFee: 1000, firstPrize: 15000, stageRounds: [1, 1, 2], field: ['casual', 'expert'], sharpen: 0, reputation: 300, rankingPoints: 450, major: false },
+  { id: 'regional-championship', name: 'Regional Championship', blurb: 'Champions from every city in the region.', players: 27, entryFee: 2500, firstPrize: 40000, stageRounds: [1, 2, 2], field: ['skilled', 'master'], sharpen: 0, reputation: 500, rankingPoints: 800, major: false },
+  { id: 'national-open', name: 'National Open', blurb: 'Eighty-one players and four stages. The first of the majors.', players: 81, entryFee: 5000, firstPrize: 200000, stageRounds: [1, 1, 2, 2], field: ['novice', 'master'], sharpen: 0, reputation: 1000, rankingPoints: 1500, major: true },
+  { id: 'asian-invitational', name: 'Asian Invitational', blurb: 'The great names of ten cities at one event.', players: 81, entryFee: 10000, firstPrize: 400000, stageRounds: [1, 2, 2, 2], field: ['novice', 'master'], sharpen: 1, reputation: 1800, rankingPoints: 2500, major: true },
+  { id: 'grandmasters-championship', name: 'Grandmasters Championship', blurb: 'Long tables and no easy seats. The final is a full game.', players: 81, entryFee: 25000, firstPrize: 1000000, stageRounds: [1, 2, 2, 3], field: ['novice', 'master'], sharpen: 1, reputation: 3000, rankingPoints: 4000, major: true },
+  { id: 'world-championship', name: 'World Mahjong Championship', blurb: 'The title every player wants.', players: 81, entryFee: 50000, firstPrize: 2000000, stageRounds: [2, 2, 2, 3], field: ['novice', 'master'], sharpen: 2, reputation: 5000, rankingPoints: 6000, major: true },
+  { id: 'tournament-of-legends', name: 'Tournament of Legends', blurb: 'Only champions are asked. Every table plays long.', players: 81, entryFee: 100000, firstPrize: 4000000, stageRounds: [2, 2, 3, 3], field: ['novice', 'master'], sharpen: 2, reputation: 8000, rankingPoints: 9000, major: true },
+];
+
+// ------------------------------------------------------------------ achievements
+
+export interface AchievementDef {
+  id: string;
+  name: string;
+  text: string;
+}
+
+/** What each one asks for is checked in career.ts. */
+export const ACHIEVEMENTS: AchievementDef[] = [
+  { id: 'first-steps', name: 'First Steps', text: 'Win your first game.' },
+  { id: 'first-blood', name: 'First Blood', text: 'Win a game against an Expert or a Master.' },
+  { id: 'giant-slayer', name: 'Giant Slayer', text: 'Win a game against a Master.' },
+  { id: 'comeback-king', name: 'Comeback King', text: 'Win a game after being in last place.' },
+  { id: 'untouchable', name: 'Untouchable', text: 'Win ten games in a row.' },
+  { id: 'on-the-board', name: 'On the Board', text: 'Win your first tournament.' },
+  { id: 'finalist', name: 'Finalist', text: 'Reach the final table of a tournament with 27 or more players.' },
+  { id: 'local-hero', name: 'Local Hero', text: 'Win the Neighbourhood Open.' },
+  { id: 'millionaire', name: 'Millionaire', text: 'Hold $1,000,000.' },
+  { id: 'top-ten', name: 'Top Ten', text: 'Reach the top ten of the world ranking.' },
+  { id: 'number-one', name: 'Number One', text: 'Reach first place in the world ranking.' },
+  { id: 'world-champion', name: 'World Champion', text: 'Win the World Mahjong Championship.' },
+  { id: 'living-legend', name: 'Living Legend', text: 'Win every major championship.' },
+];

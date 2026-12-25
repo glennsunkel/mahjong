@@ -1362,3 +1362,57 @@ p.account-line { display: block; text-align: center; }
   .slot, .venue { flex-wrap: wrap; }
   .career-who b, .career-money { font-size: 20px; }
 }
+
+/* ------------------------------------------------------------------ tournaments, ranking, trophies */
+
+.venue .won { color: #0f6a3d; }
+.tables { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.tables li { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.tables li span { padding: 6px 8px; border-radius: 8px; background: rgba(255, 253, 245, 0.6); border: 1px solid rgba(92, 18, 13, 0.14); font-size: 13.5px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; }
+.tables li span small { display: block; color: #6b5338; font-variant-numeric: tabular-nums; }
+.tables li span.through { background: rgba(30, 122, 79, 0.16); border-color: rgba(15, 74, 48, 0.4); font-weight: 600; }
+.tables li span.me { box-shadow: inset 0 0 0 2px var(--gold); }
+.lines li.me { font-weight: 600; color: #5c120d; }
+
+.waiting { display: flex; justify-content: center; gap: 10px; margin: 18px 0 6px; }
+.waiting i { width: 22px; height: 30px; border-radius: 5px; background: linear-gradient(155deg, #fffdf5, #ebe0c2); box-shadow: 0 3px 0 var(--back), 0 5px 6px rgba(0, 0, 0, 0.3); animation: waiting 0.9s ease-in-out infinite; }
+.waiting i:nth-child(2) { animation-delay: 0.15s; }
+.waiting i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes waiting { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-9px); } }
+@media (prefers-reduced-motion: reduce) { .waiting i { animation: none; } }
+
+.trophy { width: 64px; margin: 0 auto 6px; }
+.trophy svg, .cup svg { display: block; width: 100%; height: auto; }
+
+.ranking { list-style: none; margin: 8px 0; padding: 0; }
+.ranking.scroll { max-height: 52vh; overflow-y: auto; padding-right: 6px; }
+.ranking li { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; padding: 7px 6px; border-bottom: 1px dashed rgba(92, 18, 13, 0.2); font-size: 15px; font-variant-numeric: tabular-nums; }
+.ranking li > span:first-child { font-family: 'Marcellus', Georgia, serif; font-size: 17px; color: #8c1610; text-align: right; }
+.ranking li small { display: block; font-size: 12.5px; color: #6b5338; line-height: 1.3; }
+.ranking li small.home { display: inline; margin-left: 4px; text-transform: uppercase; letter-spacing: 0.05em; font-size: 11px; color: #8a6a22; }
+.ranking li.head { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #6b5338; position: sticky; top: 0; background: #f6eeda; z-index: 1; }
+.ranking li.head > span:first-child { font: inherit; color: inherit; }
+.ranking li.me { background: rgba(217, 180, 90, 0.28); border-radius: 8px; border-bottom-color: transparent; }
+
+.cups { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; margin: 10px 0; }
+.cup { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 8px; border-radius: 12px; background: rgba(255, 253, 245, 0.7); border: 1px solid rgba(138, 106, 34, 0.4); text-align: center; }
+.cup svg { width: 44px; }
+.cup b { font-family: 'Marcellus', Georgia, serif; font-size: 14px; color: #5c120d; line-height: 1.2; }
+.cup span { font-size: 12px; color: #6b5338; line-height: 1.25; }
+.cup.none { border-style: dashed; border-color: rgba(92, 18, 13, 0.2); background: none; }
+.cup.none svg { filter: grayscale(1); opacity: 0.3; }
+
+.achievements li small { display: block; font-size: 12.5px; color: #6b5338; }
+.achievements li { opacity: 0.6; }
+.achievements li.done { opacity: 1; }
+.achievements li.done b::before { content: '\2713\00a0'; color: #0f6a3d; }
+
+@media (max-width: 520px) {
+  .tables li span { font-size: 12.5px; padding: 5px 6px; }
+}
+
+/* Five skill levels must fit across a phone screen. */
+.seg { max-width: 100%; }
+@media (max-width: 520px) {
+  .seg button { padding: 8px 9px; font-size: 13.5px; min-width: 0; flex: 1 1 auto; }
+}

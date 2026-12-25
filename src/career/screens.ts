@@ -1,10 +1,12 @@
 /** Career mode screens. The rules are in career.ts and every number is in config.ts. */
-import { SKILL_LABEL } from '../engine/bot';
+import { personalityLabel } from '../engine/personalities';
 import type { SaveStore } from '../save/store';
 import { closePanel, esc, on, openPanel } from '../ui/panel';
 import { miniTile } from '../ui/tileArt';
-import { AVATARS, CAREER, LATER, RANKS, STARTER_TABLES, STARTER_TILES, VENUES, type Venue } from './config';
-import { RECOVERY_VENUE, buyIn, careerKey, formatMoney, isCareer, needsRecovery, newCareer, nextRank, pointMoney, rankOf, venueAccess, venueById, type Career, type Settlement } from './career';
+import { ACHIEVEMENTS, AVATARS, CAREER, LATER, RANKS, STARTER_TABLES, STARTER_TILES, TOURNAMENTS, VENUES, type AchievementDef, type TournamentDef, type Venue } from './config';
+import { RECOVERY_VENUE, YOU, buyIn, careerKey, formatMoney, isCareer, needsRecovery, newCareer, nextRank, opponentsOf, pointMoney, rankOf, upgradeCareer, venueAccess, venueById, worldRank, worldRanking, type Career, type Settlement } from './career';
+import { ROSTER, rosterPlayer } from './roster';
+import { playsAs, prizeFor, roundsText, stageName, tableOpponents, tournamentAccess, tournamentById, type StageOutcome, type TableResult, type TournamentOutcome } from './tournament';
 
 export interface CareerHost {
   store: SaveStore;
@@ -12,12 +14,19 @@ export interface CareerHost {
   play(slot: number, career: Career, venue: Venue, resume: boolean): void;
   /** Ends the game the player left, at the scores as they stand, and returns the result. */
   settle(slot: number, career: Career): Settlement | null;
+  /** Sits the player down at their tournament table, or back down at it. */
+  playTable(slot: number, career: Career, resume: boolean): void;
+  /** Gives up the tournament the player is in. The result is shown when the other tables have finished. */
+  withdraw(slot: number, career: Career): void;
+  /** Draws the tables of a tournament and takes the entry fee. */
+  enter(slot: number, career: Career, def: TournamentDef): void;
   /** Back to the Three-Player Mahjong menu. */
   back(): void;
   coins(): void;
 }
 
-const place = (n: number): string => ['1st', '2nd', '3rd'][n - 1] ?? `${n}th`;
+const place = (n: number): string => (n === 0 ? 'Out' : (['1st', '2nd', '3rd'][n - 1] ?? `${n}th`));
+const points = (n: number): string => `${n > 0 ? '+' : n < 0 ? '\u2212' : ''}${Math.abs(n).toLocaleString()}`;
 const percent = (part: number, whole: number): string => (whole === 0 ? '—' : `${Math.round((part / whole) * 100)}%`);
 const date = (at: number): string => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const signedClass = (n: number): string => (n > 0 ? 'up' : n < 0 ? 'down' : '');
@@ -25,7 +34,7 @@ const signedClass = (n: number): string => (n > 0 ? 'up' : n < 0 ? 'down' : '');
 export function createCareerScreens(host: CareerHost) {
   const read = (slot: number): Career | null => {
     const c = host.store.peek(careerKey(slot));
-    return isCareer(c) ? c : null;
+    return isCareer(c) ? upgradeCareer(c) : null;
   };
   const write = (slot: number, career: Career): void => host.store.set(careerKey(slot), career);
 
@@ -39,7 +48,7 @@ export function createCareerScreens(host: CareerHost) {
         <div class="avatar">${miniTile(career.avatar, false)}</div>
         <div class="career-who">
           <b>${esc(career.name)}</b>
-          <span>${rank.name} · rank ${rank.level} of ${RANKS.length}</span>
+          <span>${rank.name} · rank ${rank.level} of ${RANKS.length} · world number ${worldRank(career)}</span>
         </div>
         <div class="career-money"><small>Balance</small>${formatMoney(career.wallet)}</div>
       </div>
@@ -142,6 +151,7 @@ export function createCareerScreens(host: CareerHost) {
     const career = read(slot);
     if (!career) return showSlots();
     const active = career.active && venueById(career.active.venueId);
+    const event = career.tournament && tournamentById(career.tournament.id);
     const recent = career.recent
       .slice(0, 5)
       .map((g) => `<li><span>${date(g.at)} · ${esc(g.venueName)}</span><span>${place(g.place)}</span><span class="${signedClass(g.money)}">${formatMoney(g.money, true)}</span></li>`)
@@ -155,8 +165,12 @@ export function createCareerScreens(host: CareerHost) {
              <div class="btn-row"><button class="btn green" data-act="resume">Go back to the table</button><button class="btn plain" data-act="settle">Settle now</button></div></div>`
           : ''
       }
+      ${event ? `<div class="notice"><span>You are in the ${esc(event.name)}: ${stageName(event, career.tournament!.stage)}.</span><div class="btn-row"><button class="btn green" data-act="hub">Go to the tournament</button></div></div>` : ''}
       <div class="btn-col">
-        ${active ? '' : `<button class="btn green" data-act="play">Play a casual game</button>`}
+        ${active || event ? '' : `<button class="btn green" data-act="play">Play a casual game</button>`}
+        ${event ? '' : `<button class="btn gold" data-act="tournaments">Tournaments</button>`}
+        <button class="btn plain" data-act="rankings">World ranking</button>
+        <button class="btn plain" data-act="cabinet">Trophies and achievements</button>
         <button class="btn plain" data-act="stats">Career statistics</button>
         <button class="btn plain" data-act="ledger">Money in and out</button>
       </div>
@@ -178,6 +192,14 @@ export function createCareerScreens(host: CareerHost) {
           const result = host.settle(slot, career);
           return result ? showSettlement(slot, result) : showDashboard(slot);
         }
+        case 'hub':
+          return showHub(slot);
+        case 'tournaments':
+          return showTournaments(slot);
+        case 'rankings':
+          return showRankings(slot);
+        case 'cabinet':
+          return showCabinet(slot);
         case 'stats':
           return showStats(slot);
         case 'ledger':
@@ -199,7 +221,7 @@ export function createCareerScreens(host: CareerHost) {
         <b>${esc(venue.name)} <small>${venue.difficulty}</small></b>
         <span>${esc(venue.blurb)}</span>
         <span>${terms}</span>
-        <span>At the table: ${venue.opponents.map((o) => `${esc(o.name)} (${SKILL_LABEL[o.skill]})`).join(', ')}</span>
+        <span>At the table: ${opponentsOf(venue).map((o) => `${esc(o.name)} (${personalityLabel(o)})`).join(', ')}</span>
         ${record ? `<span>Your record here: ${record.wins} won of ${record.games} · ${formatMoney(record.net, true)}</span>` : ''}
         ${access.open ? '' : `<span class="why">${access.reason}</span>`}
       </div>
@@ -246,6 +268,7 @@ export function createCareerScreens(host: CareerHost) {
       </ul>
       ${promoted ? `<p class="notice good">New rank: <b>${s.rankAfter.name}</b>.${s.opened.length ? ` ${s.opened.map((v) => esc(v.name)).join(' and ')} will now let you in.` : ''}</p>` : ''}
       ${needsRecovery(career) ? `<p class="notice">You cannot afford a seat at any venue now. Free community games will get you back on your feet.</p>` : ''}
+      ${earned(s.achievements)}
       <div class="btn-row">
         <button class="btn plain" data-act="home">Career</button>
         <button class="btn" data-act="again">Play again</button>
@@ -290,6 +313,14 @@ export function createCareerScreens(host: CareerHost) {
         ${line('Profit since the start', formatMoney(st.earned - st.lost, true))}
         ${line('Highest balance', formatMoney(st.highestBalance))}
       </ul>
+      <h3>Tournaments</h3>
+      <ul class="lines">
+        ${line('Entered', String(st.tournamentsEntered))}
+        ${line('Won', String(st.tournamentsWon))}
+        ${line('Final tables reached (27 players or more)', String(st.finals))}
+        ${line('Prize money', formatMoney(st.prizeMoney))}
+        ${line('World ranking', `Number ${worldRank(career)} (best: ${career.rankBest})`)}
+      </ul>
       ${venues ? `<h3>By venue</h3><ul class="lines three"><li class="head"><span>Venue</span><span>Won</span><span>Money</span></li>${venues}</ul>` : ''}
       <div class="btn-row"><button class="btn plain" data-act="back">Back</button></div>
     `,
@@ -316,5 +347,224 @@ export function createCareerScreens(host: CareerHost) {
     on(panel, '[data-act="back"]', () => showDashboard(slot));
   }
 
-  return { showSlots, showDashboard, showSettlement };
+  // ------------------------------------------------------------------ tournaments
+
+  const earned = (list: AchievementDef[]): string => list.map((a) => `<p class="notice good">Achievement: <b>${esc(a.name)}</b>. ${esc(a.text)}</p>`).join('');
+  const nameOf = (career: Career, id: string): string => (id === YOU ? esc(career.name) : esc(rosterPlayer(id)?.name ?? '?'));
+
+  /** How the player has done against a computer player so far. */
+  function versus(career: Career, id: string): string {
+    const r = career.people[id];
+    return r && r.games > 0 ? `You finished ahead ${r.ahead} of ${r.games}` : 'Not met yet';
+  }
+
+  function showTournaments(slot: number): void {
+    const career = read(slot);
+    if (!career) return showSlots();
+    if (career.tournament) return showHub(slot);
+    const rows = TOURNAMENTS.map((def) => {
+      const access = tournamentAccess(career, def);
+      const trophy = career.trophies[def.id];
+      const stages = def.stageRounds.map((r, i) => `${stageName(def, i)}: ${roundsText(r)}`).join(' · ');
+      return `<div class="venue${access.open ? '' : ' locked'}">
+        <div class="venue-text">
+          <b>${esc(def.name)} <small>${def.players} players${def.major ? ' · major' : ''}</small></b>
+          <span>${esc(def.blurb)}</span>
+          <span>Entry ${formatMoney(def.entryFee)} · prizes ${formatMoney(prizeFor(def, 1))}, ${formatMoney(prizeFor(def, 2))}, ${formatMoney(prizeFor(def, 3))}</span>
+          <span>${stages}</span>
+          ${def.sharpen > 0 ? `<span>Every player plays ${def.sharpen === 1 ? 'one level' : 'two levels'} above their usual game here.</span>` : ''}
+          ${trophy ? `<span class="won">Won ${trophy.wins === 1 ? 'once' : `${trophy.wins} times`}</span>` : ''}
+          ${access.open ? '' : `<span class="why">${access.reason}</span>`}
+        </div>
+        ${access.open ? `<button class="btn small green" data-enter="${def.id}">Enter</button>` : `<span class="lock">${trophy ? 'Won' : 'Locked'}</span>`}
+      </div>`;
+    }).join('');
+    const panel = openPanel(
+      `
+      <h2>Tournaments</h2>
+      <p class="sub">Tables of three. The highest score at each table goes through. Win a tournament to be invited to the next one. Your balance is ${formatMoney(career.wallet)}; only the entry fee and the prize touch it.</p>
+      <div class="venues">${rows}</div>
+      <div class="btn-row"><button class="btn plain" data-act="back">Back</button></div>
+    `,
+      true,
+    );
+    on(panel, '[data-enter]', (el) => {
+      const def = tournamentById(el.dataset.enter!);
+      if (!def) return;
+      host.enter(slot, career, def);
+      showHub(slot);
+    });
+    on(panel, '[data-act="back"]', () => showDashboard(slot));
+  }
+
+  function tableLine(career: Career, r: TableResult): string {
+    return `<li>${r.ids.map((id, i) => `<span class="${id === r.winner ? 'through' : ''}${id === YOU ? ' me' : ''}">${nameOf(career, id)} <small>${points(r.scores[i])}</small></span>`).join('')}</li>`;
+  }
+
+  /** The tournament the player is in: their table, the other tables, and the stages played. */
+  function showHub(slot: number): void {
+    const career = read(slot);
+    const t = career?.tournament;
+    const def = t && tournamentById(t.id);
+    if (!career || !t || !def) return career ? showDashboard(slot) : showSlots();
+    const rivals = tableOpponents(career);
+    const playing = t.match !== null && !t.match.finished;
+    const others = t.tables.slice(1);
+    const panel = openPanel(
+      `
+      <h2>${esc(def.name)}</h2>
+      <p class="sub">${stageName(def, t.stage)} · ${t.tables.length * 3} players left · this table plays ${roundsText(def.stageRounds[t.stage])}. ${t.stage === def.stageRounds.length - 1 ? `The winner takes ${formatMoney(prizeFor(def, 1))}.` : 'The highest score goes through.'}</p>
+      <h3>Your table</h3>
+      <div class="venues">${rivals
+        .map((o) => {
+          const as = playsAs(def, o);
+          return `<div class="venue"><div class="avatar">${miniTile(o.avatar, false)}</div><div class="venue-text"><b>${esc(o.name)} <small>${esc(o.home)}</small></b><span>${personalityLabel(as)}${as.skill !== o.skill ? ` (usually ${personalityLabel(o)})` : ''}</span><span>${versus(career, o.id)}</span></div></div>`;
+        })
+        .join('')}</div>
+      ${playing ? `<p class="notice">Your table is at hand ${t.match!.handNumber}. You are ${points(t.match!.scores[0])}.</p>` : ''}
+      <div class="btn-row">
+        <button class="btn plain" data-act="withdraw">Withdraw</button>
+        <button class="btn green" data-act="play">${playing ? 'Go back to the table' : 'Sit down'}</button>
+      </div>
+      ${others.length ? `<h3>Other tables</h3><ul class="tables">${others.map((ids) => `<li>${ids.map((id) => `<span>${nameOf(career, id)}</span>`).join('')}</li>`).join('')}</ul>` : ''}
+      ${t.history.map((stage, i) => `<h3>${stageName(def, i)} results</h3><ul class="tables">${stage.map((r) => tableLine(career, r)).join('')}</ul>`).reverse().join('')}
+      <div class="btn-row"><button class="btn plain" data-act="back">Career</button></div>
+    `,
+      true,
+    );
+    on(panel, '[data-act="play"]', () => {
+      closePanel();
+      host.playTable(slot, career, playing);
+    });
+    on(panel, '[data-act="withdraw"]', () => confirmWithdraw(slot));
+    on(panel, '[data-act="back"]', () => showDashboard(slot));
+  }
+
+  function confirmWithdraw(slot: number): void {
+    const career = read(slot);
+    const def = career?.tournament && tournamentById(career.tournament.id);
+    if (!career || !def) return showDashboard(slot);
+    const panel = openPanel(`
+      <h2>Withdraw from the ${esc(def.name)}?</h2>
+      <p class="sub">You go out at this stage. The entry fee of ${formatMoney(def.entryFee)} is not paid back.</p>
+      <div class="btn-row">
+        <button class="btn plain" data-act="stay">Stay in</button>
+        <button class="btn" data-act="go">Withdraw</button>
+      </div>
+    `);
+    on(panel, '[data-act="stay"]', () => showHub(slot));
+    on(panel, '[data-act="go"]', () => host.withdraw(slot, career));
+  }
+
+  /** Shown while the computer players finish their tables. */
+  function showWaiting(text: string): void {
+    openPanel(`<div class="logo"><h1>One moment</h1><p class="sub">${esc(text)}</p></div><div class="waiting"><i></i><i></i><i></i></div>`);
+  }
+
+  /** Shown when a stage is over: every table, and whether the player goes through. */
+  function showStage(slot: number, s: StageOutcome): void {
+    const career = read(slot);
+    if (!career) return showSlots();
+    const final = s.stage === s.def.stageRounds.length - 1;
+    if (final && s.outcome) return showOutcome(slot, s.outcome);
+    const panel = openPanel(
+      `
+      <div class="logo"><h1>${s.advanced ? 'You go through' : 'You are out'}</h1><p class="sub">${esc(s.def.name)} · ${stageName(s.def, s.stage)}</p></div>
+      <h3>Your table</h3>
+      <ul class="tables">${tableLine(career, s.tables[0])}</ul>
+      ${s.tables.length > 1 ? `<h3>Other tables</h3><ul class="tables">${s.tables.slice(1).map((r) => tableLine(career, r)).join('')}</ul>` : ''}
+      <div class="btn-row"><button class="btn" data-act="onward">${s.advanced ? `On to the ${stageName(s.def, s.stage + 1).toLowerCase()}` : 'See how it ended'}</button></div>
+    `,
+      true,
+    );
+    on(panel, '[data-act="onward"]', () => (s.outcome ? showOutcome(slot, s.outcome) : showHub(slot)));
+  }
+
+  /** Shown when the tournament is over for the player. */
+  function showOutcome(slot: number, o: TournamentOutcome): void {
+    const career = read(slot);
+    if (!career) return showSlots();
+    const title = o.place === 1 ? `You won the ${o.def.name}` : o.place ? `${place(o.place)} place` : `Out in the ${stageName(o.def, o.stage).toLowerCase()}`;
+    const moved = o.worldBefore - o.worldAfter;
+    const panel = openPanel(`
+      <div class="logo">${o.place === 1 ? `<div class="trophy">${trophySvg()}</div>` : ''}<h1>${esc(title)}</h1><p class="sub">${esc(o.def.name)} · champion: ${nameOf(career, o.champion)}</p></div>
+      <h3>Final table</h3>
+      <ul class="lines three">${o.finalTable.ids.map((id, i) => `<li class="${id === YOU ? 'me' : ''}"><span>${place(i + 1)} · ${nameOf(career, id)}</span><span>${points(o.finalTable.scores[i])}</span><span>${formatMoney(prizeFor(o.def, i + 1))}</span></li>`).join('')}</ul>
+      <ul class="lines">
+        <li><span>Prize</span><span class="${signedClass(o.prize)}">${formatMoney(o.prize, true)}</span></li>
+        <li><span>Reputation</span><span class="${signedClass(o.reputation)}">+${o.reputation.toLocaleString()}</span></li>
+        <li><span>World ranking</span><span>Number ${o.worldAfter}${moved > 0 ? ` <span class="up">(up ${moved})</span>` : moved < 0 ? ` <span class="down">(down ${-moved})</span>` : ''}</span></li>
+        <li class="total"><span>Balance</span><span>${formatMoney(career.wallet)}</span></li>
+      </ul>
+      ${o.rankAfter.level > o.rankBefore.level ? `<p class="notice good">New rank: <b>${o.rankAfter.name}</b>.</p>` : ''}
+      ${o.opened ? `<p class="notice good">You are invited to the <b>${esc(o.opened.name)}</b>.</p>` : ''}
+      ${earned(o.achievements)}
+      <div class="btn-row">
+        <button class="btn plain" data-act="home">Career</button>
+        <button class="btn" data-act="more">Tournaments</button>
+      </div>
+    `);
+    if (o.prize > 0) host.coins();
+    on(panel, '[data-act="home"]', () => showDashboard(slot));
+    on(panel, '[data-act="more"]', () => showTournaments(slot));
+  }
+
+  function showRankings(slot: number): void {
+    const career = read(slot);
+    if (!career) return showSlots();
+    const rows = worldRanking(career)
+      .map((r) => {
+        if (r.id === YOU)
+          return `<li class="me" data-me><span>${r.place}</span><span><b>${esc(career.name)}</b><small>${rankOf(career.reputation).name} · ${career.stats.tournamentsWon} ${career.stats.tournamentsWon === 1 ? 'title' : 'titles'} · ${formatMoney(career.stats.prizeMoney)} in prizes</small></span><span>${Math.round(r.points).toLocaleString()}</span></li>`;
+        const p = rosterPlayer(r.id);
+        if (!p) return '';
+        const rec = career.people[r.id];
+        return `<li><span>${r.place}</span><span><b>${esc(p.name)}</b> <small class="home">${esc(p.home)}</small><small>${personalityLabel(p)}${rec?.titles ? ` · ${rec.titles} ${rec.titles === 1 ? 'title' : 'titles'}` : ''}${rec?.earnings ? ` · ${formatMoney(rec.earnings)}` : ''} · ${versus(career, r.id)}</small></span><span>${Math.round(r.points).toLocaleString()}</span></li>`;
+      })
+      .join('');
+    const mine = worldRank(career);
+    const moved = career.rankPrevious - mine;
+    const panel = openPanel(
+      `
+      <h2>World ranking</h2>
+      <p class="sub">You are number ${mine} of ${ROSTER.length + 1}${moved > 0 ? `, up ${moved} since your last tournament` : moved < 0 ? `, down ${-moved} since your last tournament` : ''}. Your best place is ${Math.min(career.rankBest, mine)}. Points come from tournaments, and old points fade.</p>
+      <ul class="ranking scroll"><li class="head"><span>#</span><span>Player</span><span>Points</span></li>${rows}</ul>
+      <div class="btn-row"><button class="btn plain" data-act="back">Back</button></div>
+    `,
+      true,
+    );
+    panel.querySelector('[data-me]')?.scrollIntoView({ block: 'center' });
+    on(panel, '[data-act="back"]', () => showDashboard(slot));
+  }
+
+  function trophySvg(): string {
+    return `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 6h20v10a10 10 0 0 1-20 0z" fill="#d9b45a" stroke="#8a6a22" stroke-width="2"/><path d="M14 9H7a7 7 0 0 0 8 9M34 9h7a7 7 0 0 1-8 9" fill="none" stroke="#8a6a22" stroke-width="2.5"/><path d="M21 26h6v8h-6z" fill="#b8912f"/><path d="M14 34h20v6H14z" fill="#5c120d"/></svg>`;
+  }
+
+  function showCabinet(slot: number): void {
+    const career = read(slot);
+    if (!career) return showSlots();
+    const trophies = TOURNAMENTS.map((def) => {
+      const t = career.trophies[def.id];
+      return `<div class="cup${t ? '' : ' none'}">${trophySvg()}<b>${esc(def.name)}</b><span>${t ? `${t.wins === 1 ? 'Won' : `Won ${t.wins} times`} · first on ${date(t.firstAt)}` : 'Not won yet'}</span></div>`;
+    }).join('');
+    const list = ACHIEVEMENTS.map((a) => {
+      const at = career.achievements[a.id];
+      return `<li class="${at ? 'done' : ''}"><span><b>${esc(a.name)}</b><small>${esc(a.text)}</small></span><span>${at ? date(at) : '—'}</span></li>`;
+    }).join('');
+    const panel = openPanel(
+      `
+      <h2>Trophies and achievements</h2>
+      <h3>Trophy cabinet · ${Object.keys(career.trophies).length} of ${TOURNAMENTS.length}</h3>
+      <div class="cups">${trophies}</div>
+      <h3>Achievements · ${Object.keys(career.achievements).length} of ${ACHIEVEMENTS.length}</h3>
+      <ul class="lines achievements">${list}</ul>
+      <div class="btn-row"><button class="btn plain" data-act="back">Back</button></div>
+    `,
+      true,
+    );
+    on(panel, '[data-act="back"]', () => showDashboard(slot));
+  }
+
+  return { showSlots, showDashboard, showSettlement, showHub, showStage, showWaiting };
 }

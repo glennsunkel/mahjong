@@ -1,0 +1,11 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+await page.goto('http://localhost:5190/');
+await page.click('[data-game="three"]');
+await page.click('[data-act="settings"]');
+await page.waitForTimeout(800);
+const over = await page.$$eval('.seg', (els) => els.filter((e) => e.getBoundingClientRect().right > e.closest('.panel').getBoundingClientRect().right - 8).length);
+console.log('segments wider than the panel:', over);
+await page.screenshot({ path: '/tmp/claude-1000/s/101752155089/scratchpad/cup/phone-settings-fixed.png' });
+await browser.close();

@@ -4,7 +4,13 @@
  */
 import type { HandResult, MatchState } from '../engine/game';
 import { LIMIT_TAI } from '../engine/scoring';
-import { CAREER, RANKS, STARTER_TABLES, STARTER_TILES, VENUES, type Opponent, type Rank, type Venue } from './config';
+import { skillRank } from '../engine/personalities';
+import { ACHIEVEMENTS, CAREER, RANKS, STARTER_TABLES, STARTER_TILES, TOURNAMENT, TOURNAMENTS, VENUES, type AchievementDef, type Rank, type Venue } from './config';
+import { ROSTER, rosterByName, type RosterPlayer } from './roster';
+import type { TournamentState } from './tournament';
+
+/** The player's own entry in rankings and tournament tables. */
+export const YOU = 'you';
 
 export interface VenueRecord {
   games: number;
@@ -31,6 +37,31 @@ export interface CareerStats {
   lost: number;
   highestBalance: number;
   venues: Record<string, VenueRecord>;
+  tournamentsEntered: number;
+  tournamentsWon: number;
+  /** Final tables reached. */
+  finals: number;
+  prizeMoney: number;
+  /** Games won after being in last place. */
+  comebacks: number;
+  /** The highest skill level, counted from 1, at a table the player won. */
+  bestBeaten: number;
+}
+
+/** What a career knows about one computer player. */
+export interface PersonRecord {
+  /** Games and tournament tables played against the player. */
+  games: number;
+  /** Of those, how many the player finished ahead. */
+  ahead: number;
+  earnings: number;
+  titles: number;
+  tournaments: number;
+}
+
+export interface Trophy {
+  wins: number;
+  firstAt: number;
 }
 
 export interface LedgerEntry {
@@ -56,6 +87,8 @@ export interface ActiveGame {
   match: MatchState;
   /** Reputation earned by hands in this game so far. It is added when the game is settled. */
   handReputation: number;
+  /** True once the player has been alone in last place in this game. */
+  wasLast?: boolean;
 }
 
 export interface Career {
@@ -71,6 +104,17 @@ export interface Career {
   ledger: LedgerEntry[];
   recent: GameSummary[];
   active: ActiveGame | null;
+  /** The tournament the player is in. */
+  tournament: TournamentState | null;
+  people: Record<string, PersonRecord>;
+  /** World ranking points of the player and of every computer player. */
+  ranking: Record<string, number>;
+  /** The player's place in the world ranking before the last tournament, and the best place ever. */
+  rankPrevious: number;
+  rankBest: number;
+  trophies: Record<string, Trophy>;
+  /** Achievement id to the time it was earned. */
+  achievements: Record<string, number>;
 }
 
 export interface Settlement extends GameSummary {
@@ -80,6 +124,7 @@ export interface Settlement extends GameSummary {
   opened: Venue[];
   /** Money the venue let the player off, because nobody can lose more than they have. */
   forgiven: number;
+  achievements: AchievementDef[];
 }
 
 export const RECOVERY_VENUE: Venue = {
@@ -90,7 +135,7 @@ export const RECOVERY_VENUE: Venue = {
   stake: 0,
   rank: 1,
   reputation: CAREER.recovery.reputation,
-  opponents: VENUES[0].opponents as [Opponent, Opponent],
+  opponents: VENUES[0].opponents,
   felt: VENUES[0].felt,
 };
 
@@ -104,10 +149,17 @@ export function newCareer(name: string, avatar: number, tiles: string, table: st
     createdAt: now,
     wallet: 0,
     reputation: 0,
-    stats: { games: 0, gamesWon: 0, hands: 0, handsWon: 0, selfDrawWins: 0, discardWins: 0, dealtIn: 0, streak: 0, longestStreak: 0, biggestHandTai: 0, mostValuableHand: 0, earned: 0, lost: 0, highestBalance: 0, venues: {} },
+    stats: { games: 0, gamesWon: 0, hands: 0, handsWon: 0, selfDrawWins: 0, discardWins: 0, dealtIn: 0, streak: 0, longestStreak: 0, biggestHandTai: 0, mostValuableHand: 0, earned: 0, lost: 0, highestBalance: 0, venues: {}, tournamentsEntered: 0, tournamentsWon: 0, finals: 0, prizeMoney: 0, comebacks: 0, bestBeaten: 0 },
     ledger: [],
     recent: [],
     active: null,
+    tournament: null,
+    people: {},
+    ranking: seedRanking(),
+    rankPrevious: ROSTER.length + 1,
+    rankBest: ROSTER.length + 1,
+    trophies: {},
+    achievements: {},
   };
   pay(career, CAREER.startingMoney, 'Starting money', now);
   // Starting money is not winnings.
@@ -157,7 +209,7 @@ export function formatMoney(amount: number, signed = false): string {
   return `${sign}${CAREER.currency}${value.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 }
 
-function pay(career: Career, amount: number, label: string, now: number): void {
+export function pay(career: Career, amount: number, label: string, now: number): void {
   career.wallet += amount;
   if (amount > 0) career.stats.earned += amount;
   else career.stats.lost -= amount;
@@ -172,30 +224,63 @@ export function startGame(career: Career, venue: Venue, match: MatchState): void
   career.active = { venueId: venue.id, match, handReputation: 0 };
 }
 
-/** Records one finished hand. `match` must already hold the scores after the hand. */
-export function recordHand(career: Career, result: HandResult, match: MatchState): void {
-  const game = career.active;
-  if (!game) return;
-  const venue = venueById(game.venueId);
-  if (!venue) return;
+/**
+ * Counts one finished hand in the statistics and returns the reputation it earned, before the venue's multiplier.
+ * `moneyPerPoint` is 0 where no money is on the table.
+ */
+export function tallyHand(career: Career, result: HandResult, moneyPerPoint: number): number {
   const stats = career.stats;
   const rep = CAREER.reputation;
-  game.match = match;
   stats.hands++;
   if (result.winner === 0 && result.score) {
     stats.handsWon++;
     if (result.discarder === null) stats.selfDrawWins++;
     else stats.discardWins++;
     stats.biggestHandTai = Math.max(stats.biggestHandTai, result.score.tai);
-    stats.mostValuableHand = Math.max(stats.mostValuableHand, result.payments[0] * pointMoney(venue));
+    stats.mostValuableHand = Math.max(stats.mostValuableHand, result.payments[0] * moneyPerPoint);
     let earned = rep.handWin;
     if (result.discarder === null) earned += rep.selfDraw;
     if (result.score.tai >= LIMIT_TAI) earned += rep.limitHand;
     else if (result.score.tai >= rep.bigHandTai) earned += rep.bigHand;
-    game.handReputation += earned * venue.reputation;
-  } else if (result.winner !== null && result.discarder === 0) {
-    stats.dealtIn++;
+    return earned;
   }
+  if (result.winner !== null && result.discarder === 0) stats.dealtIn++;
+  return 0;
+}
+
+/** True when the player is alone at the bottom. */
+export const isLast = (scores: number[]): boolean => scores.slice(1).every((s) => s > scores[0]);
+
+/** Counts one finished game or tournament table: games, the run of wins, and the record against the two opponents. */
+export function tallyGame(career: Career, scores: number[], opponents: (RosterPlayer | undefined)[], completed: boolean, wasLast: boolean): boolean {
+  const stats = career.stats;
+  const won = completed && placeOf(scores) === 1;
+  stats.games++;
+  stats.streak = won ? stats.streak + 1 : 0;
+  stats.longestStreak = Math.max(stats.longestStreak, stats.streak);
+  if (won) {
+    stats.gamesWon++;
+    if (wasLast) stats.comebacks++;
+  }
+  opponents.forEach((o, i) => {
+    if (!o) return;
+    const record = person(career, o.id);
+    record.games++;
+    if (completed && scores[0] > scores[i + 1]) record.ahead++;
+    if (won) stats.bestBeaten = Math.max(stats.bestBeaten, skillRank(o.skill));
+  });
+  return won;
+}
+
+/** Records one finished hand of a casual game. `match` must already hold the scores after the hand. */
+export function recordHand(career: Career, result: HandResult, match: MatchState): void {
+  const game = career.active;
+  if (!game) return;
+  const venue = venueById(game.venueId);
+  if (!venue) return;
+  game.match = match;
+  game.handReputation += tallyHand(career, result, pointMoney(venue)) * venue.reputation;
+  if (isLast(match.scores)) game.wasLast = true;
 }
 
 /** 1 for the highest score. Players level with the player do not push the player down. */
@@ -231,10 +316,7 @@ export function settleGame(career: Career, now: number): Settlement | null {
   }
   if (money !== 0) pay(career, money, venue.name, now);
 
-  stats.games++;
-  stats.streak = won ? stats.streak + 1 : 0;
-  stats.longestStreak = Math.max(stats.longestStreak, stats.streak);
-  if (won) stats.gamesWon++;
+  tallyGame(career, game.match.scores, opponentsOf(venue), completed, game.wasLast === true);
   const record = (stats.venues[venue.id] ??= { games: 0, wins: 0, net: 0 });
   record.games++;
   record.net += money;
@@ -257,7 +339,66 @@ export function settleGame(career: Career, now: number): Settlement | null {
     rankAfter,
     opened: VENUES.filter((v) => v.rank > rankBefore.level && v.rank <= rankAfter.level),
     forgiven,
+    achievements: awardAchievements(career, now),
   };
+}
+
+// ------------------------------------------------------------------ the computer players
+
+/** The two regulars of a venue. */
+export const opponentsOf = (venue: Venue): [RosterPlayer, RosterPlayer] => [rosterByName(venue.opponents[0]), rosterByName(venue.opponents[1])];
+
+export function person(career: Career, id: string): PersonRecord {
+  return (career.people[id] ??= { games: 0, ahead: 0, earnings: 0, titles: 0, tournaments: 0 });
+}
+
+// ------------------------------------------------------------------ world ranking
+
+/** Every computer player starts with points for their level, a little apart so no two are level. */
+function seedRanking(): Record<string, number> {
+  const ranking: Record<string, number> = { [YOU]: 0 };
+  ROSTER.forEach((p, i) => (ranking[p.id] = TOURNAMENT.rankingSeed[skillRank(p.skill) - 1] + ((i * 37) % 60)));
+  return ranking;
+}
+
+export interface RankingRow {
+  id: string;
+  place: number;
+  points: number;
+}
+
+/** The world ranking, first place first. */
+export function worldRanking(career: Career): RankingRow[] {
+  return Object.entries(career.ranking)
+    .sort((a, b) => b[1] - a[1] || (a[0] === YOU ? 1 : b[0] === YOU ? -1 : a[0].localeCompare(b[0])))
+    .map(([id, points], i) => ({ id, points, place: i + 1 }));
+}
+
+export const worldRank = (career: Career): number => worldRanking(career).find((r) => r.id === YOU)?.place ?? ROSTER.length + 1;
+
+// ------------------------------------------------------------------ achievements
+
+const EARNED: Record<string, (c: Career) => boolean> = {
+  'first-steps': (c) => c.stats.gamesWon >= 1,
+  'first-blood': (c) => c.stats.bestBeaten >= 4,
+  'giant-slayer': (c) => c.stats.bestBeaten >= 5,
+  'comeback-king': (c) => c.stats.comebacks >= 1,
+  untouchable: (c) => c.stats.longestStreak >= 10,
+  'on-the-board': (c) => c.stats.tournamentsWon >= 1,
+  finalist: (c) => c.stats.finals >= 1,
+  'local-hero': (c) => !!c.trophies['neighbourhood-open'],
+  millionaire: (c) => c.stats.highestBalance >= 1_000_000,
+  'top-ten': (c) => c.rankBest <= 10,
+  'number-one': (c) => c.rankBest <= 1,
+  'world-champion': (c) => !!c.trophies['world-championship'],
+  'living-legend': (c) => TOURNAMENTS.filter((t) => t.major).every((t) => !!c.trophies[t.id]),
+};
+
+/** Marks the achievements the career has just earned and returns them. */
+export function awardAchievements(career: Career, now: number): AchievementDef[] {
+  const fresh = ACHIEVEMENTS.filter((a) => !career.achievements[a.id] && EARNED[a.id]?.(career));
+  for (const a of fresh) career.achievements[a.id] = now;
+  return fresh;
 }
 
 export const careerKey = (slot: number): string => `career.${slot}`;
@@ -266,4 +407,18 @@ export const careerKey = (slot: number): string => `career.${slot}`;
 export function isCareer(value: unknown): value is Career {
   const c = value as Career | undefined;
   return !!c && typeof c === 'object' && c.version === 1 && typeof c.name === 'string' && typeof c.wallet === 'number' && !!c.stats;
+}
+
+/** Gives a career saved by an earlier version of the game the parts that were added since. */
+export function upgradeCareer(c: Career): Career {
+  const blank = newCareer(c.name, c.avatar, c.tiles, c.table, c.createdAt);
+  c.stats = { ...blank.stats, ...c.stats };
+  c.tournament ??= null;
+  c.people ??= {};
+  c.ranking = { ...blank.ranking, ...(c.ranking ?? {}) };
+  c.rankPrevious ??= blank.rankPrevious;
+  c.rankBest ??= blank.rankBest;
+  c.trophies ??= {};
+  c.achievements ??= {};
+  return c;
 }

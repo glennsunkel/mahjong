@@ -71,7 +71,7 @@ for (const [name, viewport] of [['desktop', { width: 1366, height: 768 }], ['pho
   await shot('sign-in-code');
   await page.fill('#sign-code', '12');
   await page.click('[data-act="go"]');
-  check(`${name}: a short code is refused`, /six digits/.test(await text()));
+  check(`${name}: a short code is refused`, /all the digits/.test(await text()));
   await page.fill('#sign-code', '123456');
   await page.click('[data-act="go"]');
   await page.waitForSelector('.slots');

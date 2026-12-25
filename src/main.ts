@@ -2,6 +2,7 @@ import '@fontsource/marcellus/latin-400.css';
 import './styles.css';
 import { registerSW } from 'virtual:pwa-register';
 import { SKILLS, SKILL_LABEL, createBot, type Skill } from './engine/bot';
+import { personalityLabel, type Personality } from './engine/personalities';
 import {
   START_POINTS,
   advanceMatch,
@@ -24,8 +25,11 @@ import { closePanel, esc, initPanel, on, openPanel } from './ui/panel';
 import { SaveStore, memoryStorage, type KeyValue, type SyncState } from './save/store';
 import { combineBest, combineSettings } from './save/merge';
 import { createAccount, rememberedUser, type AccountUser } from './save/account';
-import { CAREER, STARTER_TABLES, STARTER_TILES, type Venue } from './career/config';
-import { RECOVERY_VENUE, careerKey, formatMoney, pointMoney, recordHand, settleGame, startGame, type Career } from './career/career';
+import { CAREER, STARTER_TABLES, STARTER_TILES, TOURNAMENTS, VENUES, type TournamentDef, type Venue } from './career/config';
+import { RECOVERY_VENUE, careerKey, formatMoney, opponentsOf, pointMoney, recordHand, settleGame, startGame, type Career } from './career/career';
+import type { RosterPlayer } from './career/roster';
+import { makeTableSim } from './career/simulate';
+import { enterTournament, finishTable, playsAs, recordTournamentHand, stageName, startTable, tableOpponents, tournamentById } from './career/tournament';
 import { createCareerScreens } from './career/screens';
 
 interface Settings {
@@ -93,7 +97,14 @@ const save = (key: string, value: unknown): void => store.set(key, value);
 interface CareerRun {
   slot: number;
   career: Career;
-  venue: Venue;
+  /** Set for a casual game. */
+  venue: Venue | null;
+  /** Set for a tournament table. */
+  event: TournamentDef | null;
+  /** The two computer players: first the seat on the right, then the seat on the left. */
+  opponents: RosterPlayer[];
+  /** How each of them plays at this table. */
+  plays: Personality[];
 }
 let careerRun: CareerRun | null = null;
 
@@ -104,7 +115,8 @@ const settings: Settings = { ...structuredClone(DEFAULTS), ...load(SETTINGS_KEY,
 function money(points: number, signed = false): string {
   if (careerRun) {
     // The free game has no money on the table, so it is shown in points.
-    if (careerRun.venue.stake === 0) return `${points < 0 ? '\u2212' : signed && points > 0 ? '+' : ''}${Math.abs(points).toLocaleString()} pts`;
+    // Tournament tables play for a score, not for money.
+    if (!careerRun.venue || careerRun.venue.stake === 0) return `${points < 0 ? '\u2212' : signed && points > 0 ? '+' : ''}${Math.abs(points).toLocaleString()} pts`;
     return formatMoney(points * pointMoney(careerRun.venue), signed);
   }
   const value = points * settings.stake;
@@ -137,7 +149,7 @@ const ICON_SOUND_OFF = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColo
 const ICON_MENU = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg>`;
 
 /** How well the two computer players at the table play. A career venue decides this for its regulars. */
-const tableSkills = (): [Skill, Skill] => (careerRun ? [careerRun.venue.opponents[0].skill, careerRun.venue.opponents[1].skill] : settings.skills);
+const tablePlayers = (): Personality[] => (careerRun ? careerRun.plays : settings.skills.map((skill) => ({ skill, style: 'balanced' as const })));
 
 /** Reads the settings again, after signing in or out or after another device changed them. */
 function reloadSettings(): void {
@@ -158,11 +170,11 @@ function applySettings(): void {
     table.hints = settings.hints;
     table.refreshFaces();
   }
-  const skills = tableSkills();
+  const players = tablePlayers();
   table.players = [
     { name: NAMES[0], detail: 'You' },
-    { name: NAMES[1], detail: SKILL_LABEL[skills[0]] },
-    { name: NAMES[2], detail: SKILL_LABEL[skills[1]] },
+    { name: NAMES[1], detail: personalityLabel(players[0]) },
+    { name: NAMES[2], detail: personalityLabel(players[1]) },
   ];
   if (solitaire.hints !== settings.hints || solitaire.shade !== settings.solShade) {
     solitaire.hints = settings.hints;
@@ -833,8 +845,8 @@ function makeAgents(id: number): Agent[] {
       return action;
     },
   };
-  const bots = tableSkills().map((skill) => {
-    const bot = createBot(skill, Math.random);
+  const bots = tablePlayers().map((p) => {
+    const bot = createBot(p.skill, Math.random, p.style);
     const wrapped: Agent = {
       async chooseTurn(state, seat, options) {
         // A short, slightly uneven pause so the computer players do not feel mechanical.
@@ -878,9 +890,11 @@ async function runMatch(m: MatchState, run: CareerRun | null = null): Promise<vo
   table.match = m;
   if (run) {
     careerRun = run;
-    NAMES.splice(0, NAMES.length, run.career.name, run.venue.opponents[0].name, run.venue.opponents[1].name);
+    NAMES.splice(0, NAMES.length, run.career.name, run.opponents[0].name, run.opponents[1].name);
     const ownTable = STARTER_TABLES.find((t) => t.id === run.career.table)?.felt;
-    applyLook(run.venue.id === RECOVERY_VENUE.id && ownTable ? ownTable : run.venue.felt, STARTER_TILES.find((t) => t.id === run.career.tiles)?.back ?? null);
+    // A tournament is held at a venue that fits its size.
+    const venue = run.venue ?? VENUES[Math.min(VENUES.length - 1, TOURNAMENTS.indexOf(run.event!))];
+    applyLook(venue.id === RECOVERY_VENUE.id && ownTable ? ownTable : venue.felt, STARTER_TILES.find((t) => t.id === run.career.tiles)?.back ?? null);
     applySettings();
   }
   const persist = () => (run ? save(careerKey(run.slot), run.career) : save(MATCH_KEY, m));
@@ -902,13 +916,15 @@ async function runMatch(m: MatchState, run: CareerRun | null = null): Promise<vo
       });
       if (id !== runId) return;
       advanceMatch(m, result);
-      if (run) recordHand(run.career, result, m);
+      if (run?.event) recordTournamentHand(run.career, result, m);
+      else if (run) recordHand(run.career, result, m);
       persist();
       table.render();
       await showHandResult(state, result, m);
       if (id !== runId) return;
     }
-    if (run) finishCareerGame(run);
+    if (run?.event) void finishTournamentTable(run);
+    else if (run) finishCareerGame(run);
     else showMatchResult(m);
   } catch (err) {
     if (!(err instanceof Abandoned)) throw err;
@@ -921,10 +937,30 @@ const careerScreens = createCareerScreens({
   store,
   play(slot, career, venue, resume) {
     setMode('three');
-    if (resume && career.active) return void runMatch(career.active.match, { slot, career, venue });
+    const opponents = opponentsOf(venue);
+    const run: CareerRun = { slot, career, venue, event: null, opponents, plays: opponents };
+    if (resume && career.active) return void runMatch(career.active.match, run);
     const m = newMatch(CAREER.rounds, Math.floor(Math.random() * 3));
     startGame(career, venue, m);
-    void runMatch(m, { slot, career, venue });
+    void runMatch(m, run);
+  },
+  enter(slot, career, def) {
+    enterTournament(career, def, Math.random, Date.now());
+    save(careerKey(slot), career);
+  },
+  playTable(slot, career, resume) {
+    const run = tournamentRun(slot, career);
+    if (!run) return careerScreens.showDashboard(slot);
+    setMode('three');
+    if (resume && career.tournament?.match) return void runMatch(career.tournament.match, run);
+    const m = newMatch(run.event!.stageRounds[career.tournament!.stage], Math.floor(Math.random() * 3));
+    startTable(career, m);
+    void runMatch(m, run);
+  },
+  withdraw(slot, career) {
+    const run = tournamentRun(slot, career);
+    if (run) void finishTournamentTable(run, true);
+    else careerScreens.showDashboard(slot);
   },
   settle(slot, career) {
     const result = settleGame(career, Date.now());
@@ -934,6 +970,27 @@ const careerScreens = createCareerScreens({
   back: () => showMenu(),
   coins: () => sound.coins(),
 });
+
+/** The player's table in the tournament they are in. */
+function tournamentRun(slot: number, career: Career): CareerRun | null {
+  const event = career.tournament && tournamentById(career.tournament.id);
+  if (!event) return null;
+  const opponents = tableOpponents(career);
+  return { slot, career, venue: null, event, opponents, plays: opponents.map((o) => playsAs(event, o)) };
+}
+
+/** Ends the player's tournament table, lets the computer players finish theirs, and shows the stage. */
+async function finishTournamentTable(run: CareerRun, withdrew = false): Promise<void> {
+  leaveTable();
+  careerScreens.showWaiting('The other tables are finishing their games.');
+  // Hand the page a moment between hands, so it stays responsive while many tables are played.
+  const sim = makeTableSim(Math.random, settings.minTai, () => pause(0));
+  const [stage] = await Promise.all([finishTable(run.career, sim, Math.random, Date.now(), withdrew), pause(900)]);
+  save(careerKey(run.slot), run.career);
+  void store.flush();
+  if (stage) careerScreens.showStage(run.slot, stage);
+  else careerScreens.showDashboard(run.slot);
+}
 
 /** Pays or collects the money for the career game on the table, and shows the result. */
 function finishCareerGame(run: CareerRun): void {
@@ -954,22 +1011,25 @@ function openCareer(): void {
   }, 'Career mode is saved in your account, so you can carry on from any device. Sign in to start.');
 }
 
-/** The menu while a career game is on the table. */
+/** The menu while a career game or a tournament table is on the table. */
 function showCareerGameMenu(run: CareerRun): void {
   const score = match?.scores[0] ?? 0;
+  const event = run.event;
+  const title = event ? `${event.name} · ${stageName(event, run.career.tournament?.stage ?? 0)}` : run.venue!.name;
   const panel = openPanel(`
     <div class="logo">
-      <h1>${esc(run.venue.name)}</h1>
-      <p class="sub">${esc(run.career.name)} · you are ${money(score, true)} in this game</p>
+      <h1>${esc(title)}</h1>
+      <p class="sub">${esc(run.career.name)} · you are ${money(score, true)} ${event ? 'at this table' : 'in this game'}</p>
     </div>
     <div class="btn-col">
       <button class="btn green" data-act="resume">Back to the table</button>
-      <button class="btn plain" data-act="settle">Leave the table and settle now</button>
+      ${event ? '' : `<button class="btn plain" data-act="settle">Leave the table and settle now</button>`}
       <button class="btn plain" data-act="later">Leave and come back later</button>
+      ${event ? `<button class="btn plain" data-act="withdraw">Withdraw from the tournament</button>` : ''}
       <button class="btn plain" data-act="settings">Settings</button>
       <button class="btn plain" data-act="rules">Rules and scoring</button>
     </div>
-    <p class="sub">Settling now ends the game at the scores as they stand. It does not count as a win.</p>
+    <p class="sub">${event ? 'Withdrawing puts you out at this stage. The entry fee is not paid back.' : 'Settling now ends the game at the scores as they stand. It does not count as a win.'}</p>
   `);
   on(panel, '[data-act]', (el) => {
     switch (el.dataset.act) {
@@ -977,9 +1037,11 @@ function showCareerGameMenu(run: CareerRun): void {
         return closePanel();
       case 'settle':
         return finishCareerGame(run);
+      case 'withdraw':
+        return void finishTournamentTable(run, true);
       case 'later':
         leaveTable();
-        return careerScreens.showDashboard(run.slot);
+        return event ? careerScreens.showHub(run.slot) : careerScreens.showDashboard(run.slot);
       case 'settings':
         return showSettings();
       case 'rules':
@@ -1053,10 +1115,10 @@ function showSignIn(after: () => void = showAccount, why = 'Sign in to keep your
     <p class="sub">${why}</p>
     ${account.kind === 'test' ? `<p class="notice">Test mode on the development server: accounts are kept on this device, no email is sent, and any six digits work as the code.</p>` : ''}
     <form class="sign-in" novalidate>
-      <div class="field stack"><label for="sign-email">Your email address<small>We send a six-digit code to it. There is no password. A new address gets a new account.</small></label>
+      <div class="field stack"><label for="sign-email">Your email address<small>We send a code to it. There is no password. A new address gets a new account.</small></label>
         <input id="sign-email" class="text-input" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" /></div>
       <div class="field stack code-step" hidden><label for="sign-code">The code from the email</label>
-        <input id="sign-code" class="text-input code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" /></div>
+        <input id="sign-code" class="text-input code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" /></div>
       <p class="form-error" role="alert"></p>
       <div class="btn-row">
         <button type="button" class="btn plain" data-act="back">Back</button>
@@ -1100,7 +1162,7 @@ function showSignIn(after: () => void = showAccount, why = 'Sign in to keep your
     });
   const confirm = () =>
     attempt(async () => {
-      if (!/^\d{6}$/.test(code.value.trim())) throw new Error('Type the six digits from the email.');
+      if (!/^\d{6,8}$/.test(code.value.trim())) throw new Error('Type all the digits of the code from the email.');
       signedIn(await account.confirmCode(code.value.trim()));
       after();
     });

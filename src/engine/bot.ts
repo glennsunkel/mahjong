@@ -13,9 +13,27 @@ import {
 } from './game';
 import { JOKER, NORMAL_KINDS, NORTH, countKinds, isDot, isDragon, isHonour, type Rng, type Tile } from './tiles';
 
-export type Skill = 'novice' | 'skilled' | 'master';
-export const SKILLS: Skill[] = ['novice', 'skilled', 'master'];
-export const SKILL_LABEL: Record<Skill, string> = { novice: 'Novice', skilled: 'Skilled', master: 'Master' };
+import { SKILL_PROFILES, STYLE_PROFILES, type Skill, type SkillProfile, type Style, type StyleProfile } from './personalities';
+
+export { SKILLS, SKILL_LABEL, type Skill, type Style } from './personalities';
+
+/** What one computer player goes by: its skill level and its style. */
+interface Mind {
+  skill: SkillProfile;
+  style: StyleProfile;
+}
+
+/** True when an opponent has shown enough sets to be close to winning. */
+function threatened(state: HandState, seat: number): boolean {
+  return state.players.some((p) => p.seat !== seat && p.melds.length >= 2);
+}
+
+/** The style in force now. A style that adapts picks one of two others from the state of the table. */
+function styleNow(style: Style, state: HandState, seat: number): StyleProfile {
+  const profile = STYLE_PROFILES[style];
+  if (!profile.adapts) return profile;
+  return STYLE_PROFILES[threatened(state, seat) ? profile.adapts.whenThreatened : profile.adapts.otherwise];
+}
 
 /** Copies of each normal kind the seat cannot see: not in its hand, not on the table. */
 function unseenCounts(state: HandState, seat: number, countTable: boolean): number[] {
@@ -93,12 +111,13 @@ interface DiscardChoice {
   value: number;
 }
 
-function rankDiscards(state: HandState, seat: number, skill: Skill, rng: Rng): DiscardChoice[] {
+function rankDiscards(state: HandState, seat: number, mind: Mind, rng: Rng): DiscardChoice[] {
+  const { skill, style } = mind;
   const p = state.players[seat];
   const setsNeeded = 4 - p.melds.length;
   const { counts, jokers } = countKinds(p.hand);
-  // Only a master counts the discards and sets on the table.
-  const unseen = unseenCounts(state, seat, skill === 'master');
+  const unseen = unseenCounts(state, seat, skill.countsTable);
+  const safety = Math.max(skill.safety, style.safetyFloor) * style.safety;
   const outlook = taiOutlook(state, seat);
   const likelyTai = outlook.sure + (outlook.concealed ? 1 : 0) + (outlook.jokerFree ? 1 : 0);
   const taiShort = Math.max(0, state.minTai - likelyTai);
@@ -119,7 +138,7 @@ function rankDiscards(state: HandState, seat: number, skill: Skill, rng: Rng): D
     const sh = shanten(counts, jokers, setsNeeded);
     let value = -sh * 1000;
 
-    if (skill !== 'novice') {
+    if (skill.efficiency) {
       value += usefulTiles(counts, jokers, setsNeeded, unseen, sh) * 12;
       // Dead honours and edge tiles go first when everything else is equal.
       if (isHonour(k) && counts[k] === 0) value += 6 + (3 - unseen[k]) * 4;
@@ -127,30 +146,32 @@ function rankDiscards(state: HandState, seat: number, skill: Skill, rng: Rng): D
       // When the hand is short of tai, hold on to honours that score.
       const worth = scoringHonour(state, seat, k);
       if (worth > 0 && taiShort > 0) {
-        if (counts[k] >= 1) value -= 260 * worth;
-        else if (unseen[k] >= 2 && state.wall.length > 20) value -= 40 * worth;
+        if (counts[k] >= 1) value -= 260 * worth * style.honours;
+        else if (unseen[k] >= 2 && state.wall.length > 20) value -= 40 * worth * style.honours;
       }
     }
-    if (skill === 'master') {
+    if (safety > 0) {
       const risk = danger(state, seat, k, unseen);
       // Speed wins in this game, so safety only decides between discards of similar worth.
-      value -= risk * (currentBest >= 2 ? 150 : currentBest === 1 ? 40 : 0);
+      const close = style.safeWhenClose ? (currentBest === 1 ? 90 : 40) : currentBest === 1 ? 40 : 0;
+      value -= risk * safety * (currentBest >= 2 ? 150 : close);
     }
-    if (skill === 'novice') value += rng() * 30;
+    if (skill.noise > 0) value += rng() * skill.noise;
     counts[k]++;
     choices.push({ tile, shanten: sh, value });
   }
   return choices.sort((a, b) => b.value - a.value);
 }
 
-function pickDiscard(state: HandState, seat: number, skill: Skill, rng: Rng): Tile {
-  const ranked = rankDiscards(state, seat, skill, rng);
-  if (skill === 'novice' && rng() < 0.22) {
+function pickDiscard(state: HandState, seat: number, mind: Mind, rng: Rng): Tile {
+  const { skill } = mind;
+  const ranked = rankDiscards(state, seat, mind, rng);
+  if (skill.blunder > 0 && rng() < skill.blunder) {
     const pool = ranked.filter((c) => c.tile.kind !== JOKER);
     if (pool.length > 0) return pool[Math.floor(rng() * pool.length)].tile;
   }
-  // A skilled player sometimes settles for the second-best discard; a master does not.
-  if (skill === 'skilled' && ranked.length > 1 && ranked[1].tile.kind !== JOKER && rng() < 0.15) return ranked[1].tile;
+  // Most levels sometimes settle for the second-best discard; a master does not.
+  if (skill.secondBest > 0 && ranked.length > 1 && ranked[1].tile.kind !== JOKER && rng() < skill.secondBest) return ranked[1].tile;
   return ranked[0].tile;
 }
 
@@ -175,19 +196,21 @@ function shantenAfterClaim(state: HandState, seat: number, removeKinds: number[]
   return best === 99 ? shanten(counts, Math.max(0, jokers - 1), setsNeeded) : best;
 }
 
-export function createBot(skill: Skill, rng: Rng): Agent {
+export function createBot(skillName: Skill, rng: Rng, styleName: Style = 'balanced'): Agent {
+  const skill = SKILL_PROFILES[skillName];
   return {
     chooseTurn(state: HandState, seat: number, options: TurnOptions): TurnAction {
       if (options.canWin) return { type: 'win' };
       // Taking a joker back is always worth it: a joker in the hand can stand for any tile.
       if (options.swaps.length > 0) return { type: 'swap', meld: options.swaps[0].meld, kind: options.swaps[0].kind };
       const p = state.players[seat];
+      const style = styleNow(styleName, state, seat);
       if (options.kongs.length > 0) {
         const { counts, jokers } = countKinds(p.hand);
         const setsNeeded = 4 - p.melds.length;
         const before = shanten(counts, jokers, setsNeeded);
         for (const k of options.kongs) {
-          if (skill === 'novice') return { type: 'kong', kind: k };
+          if (!skill.carefulClaims || style.kongHappy) return { type: 'kong', kind: k };
           const added = p.melds.some((m) => m.type === 'pong' && meldKind(m) === k);
           if (added) {
             counts[k]--;
@@ -203,7 +226,7 @@ export function createBot(skill: Skill, rng: Rng): Agent {
           }
         }
       }
-      return { type: 'discard', tileId: pickDiscard(state, seat, skill, rng).id };
+      return { type: 'discard', tileId: pickDiscard(state, seat, { skill, style }, rng).id };
     },
 
     chooseClaim(state: HandState, seat: number, options: ClaimOptions): ClaimAction {
@@ -214,11 +237,12 @@ export function createBot(skill: Skill, rng: Rng): Agent {
       const setsNeeded = 4 - p.melds.length;
       const before = shanten(counts, jokers, setsNeeded);
       const worth = scoringHonour(state, seat, kind);
+      const style = styleNow(styleName, state, seat);
 
-      if (skill === 'novice') {
+      if (!skill.carefulClaims) {
         if (options.canKong) return { type: 'kong' };
         if (options.canPong && rng() < 0.9) return { type: 'pong' };
-        if (options.chows.length > 0 && rng() < 0.6) {
+        if (style.chows && options.chows.length > 0 && rng() < 0.6) {
           const [a, b] = options.chows[0];
           if (shantenAfterClaim(state, seat, [a.kind, b.kind]) <= before) return { type: 'chow', tileIds: [a.id, b.id] };
         }
@@ -228,22 +252,25 @@ export function createBot(skill: Skill, rng: Rng): Agent {
       // Opening the hand gives up the concealed-hand tai. Check the hand can still reach the minimum.
       const outlook = taiOutlook(state, seat);
       const taiAfterOpening = outlook.sure + worth + (outlook.jokerFree ? 1 : 0);
-      const slack = 2;
+      const slack = style.taiHope;
+      // A player who likes a closed hand opens it only for a set that scores, or once it is open already.
+      const staysClosed = style.claims < 0 && outlook.concealed && worth === 0;
       const taiAllows = taiAfterOpening + slack >= state.minTai;
 
-      if (options.canKong && taiAllows) {
+      if (options.canKong && taiAllows && (!staysClosed || style.kongHappy)) {
         counts[kind] -= 3;
         const after = shanten(counts, jokers, setsNeeded - 1);
         counts[kind] += 3;
         if (after <= before) return { type: 'kong' };
       }
-      if (options.canPong && taiAllows) {
+      if (options.canPong && taiAllows && !staysClosed) {
         const after = shantenAfterClaim(state, seat, options.pongTiles.map((t) => t.kind));
-        if ((after < before || (worth > 0 && after <= before))) return { type: 'pong' };
+        if (after < before || ((worth > 0 || style.claims > 0) && after <= before)) return { type: 'pong' };
       }
-      if (options.chows.length > 0 && taiAllows) {
+      if (style.chows && options.chows.length > 0 && taiAllows && !staysClosed) {
         let bestPair: [Tile, Tile] | null = null;
-        let bestAfter = before;
+        // An eager player also takes a chow that keeps the hand level, because it fixes a set.
+        let bestAfter = style.claims > 0 ? before + 1 : before;
         for (const [a, b] of options.chows) {
           const after = shantenAfterClaim(state, seat, [a.kind, b.kind]);
           if (after < bestAfter) {
@@ -262,7 +289,7 @@ export function createBot(skill: Skill, rng: Rng): Agent {
 
 /** The discard a skilled player would make. Used for the hint button. */
 export function suggestDiscard(state: HandState, seat: number, rng: Rng): Tile {
-  return pickDiscard(state, seat, 'master', rng);
+  return pickDiscard(state, seat, { skill: SKILL_PROFILES.master, style: STYLE_PROFILES.balanced }, rng);
 }
 
 export const nextSeat = (seat: number) => (seat + 1) % PLAYERS;
