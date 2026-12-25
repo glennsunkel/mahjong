@@ -138,7 +138,9 @@ for (const [name, viewport] of [['desktop', { width: 1366, height: 768 }], ['pho
   const after = await career(page);
   check(`${name}: the result shows the final table, prize and ranking`, /Final table/i.test(t) && /Prize/.test(t) && /World ranking/.test(t), t.split('\n')[0]);
   const prizes = after.ledger.filter((e) => /prize/.test(e.label)).reduce((sum, e) => sum + e.amount, 0);
-  check(`${name}: the wallet changed only by the fee and the prize`, after.wallet === 4900 + prizes && after.tournament === null, `balance ${after.wallet}, prize ${prizes}`);
+  // Challenges and milestones pay their own rewards. They are in the ledger under their own names.
+  const extras = after.ledger.filter((e) => /challenge|Milestone/.test(e.label)).reduce((sum, e) => sum + e.amount, 0);
+  check(`${name}: the wallet changed only by the fee, the prize and challenge rewards`, after.wallet === 4900 + prizes + extras && after.tournament === null, `balance ${after.wallet}, prize ${prizes}, rewards ${extras}`);
   check(`${name}: the champion has a title on record`, Object.values(after.people).filter((p) => p.titles === 1).length === (after.trophies['rookie-cup'] ? 0 : 1));
   check(`${name}: the hands were counted`, after.stats.hands > saved.stats.hands && after.stats.tournamentsEntered === 1, `hands ${after.stats.hands}`);
 
