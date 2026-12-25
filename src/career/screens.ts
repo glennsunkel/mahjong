@@ -6,6 +6,9 @@ import { miniTile } from '../ui/tileArt';
 import { ACHIEVEMENTS, AVATARS, CAREER, LATER, RANKS, STARTER_TABLES, STARTER_TILES, TOURNAMENTS, VENUES, type AchievementDef, type TournamentDef, type Venue } from './config';
 import { RECOVERY_VENUE, YOU, buyIn, careerKey, formatMoney, isCareer, needsRecovery, newCareer, nextRank, opponentsOf, pointMoney, rankOf, upgradeCareer, venueAccess, venueById, worldRank, worldRanking, type Career, type Settlement } from './career';
 import { ROSTER, rosterPlayer } from './roster';
+import type { Item } from './catalogue';
+import { homeVenue, using } from './shop';
+import { createShopScreens } from './shopScreens';
 import { playsAs, prizeFor, roundsText, stageName, tableOpponents, tournamentAccess, tournamentById, type StageOutcome, type TableResult, type TournamentOutcome } from './tournament';
 
 export interface CareerHost {
@@ -23,6 +26,8 @@ export interface CareerHost {
   /** Back to the Three-Player Mahjong menu. */
   back(): void;
   coins(): void;
+  /** Plays a sound item, so the player can hear it before buying or using it. */
+  listen(item: Item): void;
 }
 
 const place = (n: number): string => (n === 0 ? 'Out' : (['1st', '2nd', '3rd'][n - 1] ?? `${n}th`));
@@ -43,11 +48,13 @@ export function createCareerScreens(host: CareerHost) {
     const next = nextRank(career.reputation);
     const span = next ? next.reputation - rank.reputation : 1;
     const done = next ? Math.min(1, (career.reputation - rank.reputation) / span) : 1;
+    const backdrop = using(career, 'backdrop');
+    const paint = backdrop.colours ? ` backed" style="background:linear-gradient(160deg, ${backdrop.colours[0]}, ${backdrop.colours[1]});--head-ink:${backdrop.ink}` : '';
     return `
-      <div class="career-head">
-        <div class="avatar">${miniTile(career.avatar, false)}</div>
+      <div class="career-head${paint}">
+        <div class="avatar frame-${using(career, 'frame').key}">${miniTile(career.avatar, false)}</div>
         <div class="career-who">
-          <b>${esc(career.name)}</b>
+          <b>${esc(career.name)} <small class="title">${esc(using(career, 'title').name)}</small></b>
           <span>${rank.name} · rank ${rank.level} of ${RANKS.length} · world number ${worldRank(career)}</span>
         </div>
         <div class="career-money"><small>Balance</small>${formatMoney(career.wallet)}</div>
@@ -66,7 +73,7 @@ export function createCareerScreens(host: CareerHost) {
       if (!c)
         return `<div class="slot empty"><div class="slot-text"><b>Career ${slot}</b><span>Empty</span></div><button class="btn small" data-new="${slot}">Start a career</button></div>`;
       return `<div class="slot">
-        <div class="avatar">${miniTile(c.avatar, false)}</div>
+        <div class="avatar frame-${using(c, 'frame').key}">${miniTile(c.avatar, false)}</div>
         <div class="slot-text"><b>${esc(c.name)}</b><span>${rankOf(c.reputation).name} · ${formatMoney(c.wallet)} · ${c.stats.games} ${c.stats.games === 1 ? 'game' : 'games'}</span></div>
         <button class="btn small green" data-open="${slot}">Continue</button>
         <button class="btn small plain" data-delete="${slot}" aria-label="Delete career ${slot}">Delete</button>
@@ -150,7 +157,7 @@ export function createCareerScreens(host: CareerHost) {
   function showDashboard(slot: number): void {
     const career = read(slot);
     if (!career) return showSlots();
-    const active = career.active && venueById(career.active.venueId);
+    const active = career.active && venueById(career.active.venueId, career);
     const event = career.tournament && tournamentById(career.tournament.id);
     const recent = career.recent
       .slice(0, 5)
@@ -169,6 +176,8 @@ export function createCareerScreens(host: CareerHost) {
       <div class="btn-col">
         ${active || event ? '' : `<button class="btn green" data-act="play">Play a casual game</button>`}
         ${event ? '' : `<button class="btn gold" data-act="tournaments">Tournaments</button>`}
+        <button class="btn plain" data-act="room">My Mahjong room</button>
+        <button class="btn plain" data-act="shop">Shop</button>
         <button class="btn plain" data-act="rankings">World ranking</button>
         <button class="btn plain" data-act="cabinet">Trophies and achievements</button>
         <button class="btn plain" data-act="stats">Career statistics</button>
@@ -196,6 +205,10 @@ export function createCareerScreens(host: CareerHost) {
           return showHub(slot);
         case 'tournaments':
           return showTournaments(slot);
+        case 'room':
+          return shop.showRoom(slot);
+        case 'shop':
+          return shop.showShop(slot);
         case 'rankings':
           return showRankings(slot);
         case 'cabinet':
@@ -238,13 +251,13 @@ export function createCareerScreens(host: CareerHost) {
       <h2>Play a casual game</h2>
       <p class="sub">One East round against two regulars. Your balance is ${formatMoney(career.wallet)}. You can never lose more than you have.</p>
       ${recovery ? `<p class="notice">You cannot afford a seat at any venue. Play free community games until you can. Your rank, reputation and records are kept.</p>${venueRow(career, RECOVERY_VENUE, true)}` : ''}
-      <div class="venues">${VENUES.map((v) => venueRow(career, v)).join('')}</div>
+      <div class="venues">${venueRow(career, homeVenue(career))}${VENUES.map((v) => venueRow(career, v)).join('')}</div>
       <div class="btn-row"><button class="btn plain" data-act="back">Back</button></div>
     `,
       true,
     );
     on(panel, '[data-venue]', (el) => {
-      const venue = venueById(el.dataset.venue!);
+      const venue = venueById(el.dataset.venue!, career);
       if (!venue) return;
       closePanel();
       host.play(slot, career, venue, false);
@@ -284,7 +297,7 @@ export function createCareerScreens(host: CareerHost) {
     if (!career) return showSlots();
     const st = career.stats;
     const line = (label: string, value: string) => `<li><span>${label}</span><span>${value}</span></li>`;
-    const venues = [...VENUES, RECOVERY_VENUE]
+    const venues = [{ ...homeVenue(career), name: 'Home games' }, ...VENUES, RECOVERY_VENUE]
       .filter((v) => st.venues[v.id])
       .map((v) => `<li><span>${esc(v.name)}</span><span>${st.venues[v.id].wins} of ${st.venues[v.id].games}</span><span class="${signedClass(st.venues[v.id].net)}">${formatMoney(st.venues[v.id].net, true)}</span></li>`)
       .join('');
@@ -310,7 +323,8 @@ export function createCareerScreens(host: CareerHost) {
         ${line('Balance', formatMoney(career.wallet))}
         ${line('Won in total', formatMoney(st.earned))}
         ${line('Lost in total', formatMoney(st.lost))}
-        ${line('Profit since the start', formatMoney(st.earned - st.lost, true))}
+        ${line('Spent in the shop', formatMoney(st.spent))}
+        ${line('Profit at the table since the start', formatMoney(st.earned - st.lost, true))}
         ${line('Highest balance', formatMoney(st.highestBalance))}
       </ul>
       <h3>Tournaments</h3>
@@ -566,5 +580,7 @@ export function createCareerScreens(host: CareerHost) {
     on(panel, '[data-act="back"]', () => showDashboard(slot));
   }
 
-  return { showSlots, showDashboard, showSettlement, showHub, showStage, showWaiting };
+  const shop = createShopScreens({ host, read, write, header, showDashboard, showSlots });
+
+  return { showSlots, showDashboard, showSettlement, showHub, showStage, showWaiting, showShop: shop.showShop, showRoom: shop.showRoom };
 }

@@ -7,6 +7,13 @@ const HARD = [1, 2, 3, 4, 5, 6, 7].map((n) => `sounds/clack-hard-${n}.wav`);
 const SOFT = [1, 2, 3, 4].map((n) => `sounds/clack-soft-${n}.wav`);
 const SHUFFLE = 'sounds/shuffle.mp3';
 export type CallName = 'pong' | 'kong' | 'chow' | 'win' | 'flower' | 'draw';
+export type WinStyle = 'gong' | 'bells' | 'drums';
+
+/** Background tunes: the notes they are made from, low to high, and how fast they are played. */
+const TUNES: Record<string, { notes: number[]; bass: number; step: number; rest: number; bassEvery: number }> = {
+  garden: { notes: [293.66, 329.63, 369.99, 440, 493.88, 587.33, 659.25], bass: 146.83, step: 0.56, rest: 0.3, bassEvery: 8 },
+  night: { notes: [220, 261.63, 293.66, 329.63, 392, 440, 523.25], bass: 110, step: 0.34, rest: 0.2, bassEvery: 4 },
+};
 
 const SPOKEN: Record<CallName, string> = { pong: '碰', kong: '槓', chow: '吃', win: '胡了', flower: '花', draw: '流局' };
 
@@ -23,6 +30,14 @@ export class Sound {
   volume = 0.8;
   muted = false;
   voiceOn = true;
+  /** How high the tiles sound. A career tile set changes this. */
+  tilePitch = 1;
+  winStyle: WinStyle = 'gong';
+  /** Music and room sounds that are playing, or that start when sound is unlocked. */
+  private scene: { music: string; ambience: string } | null = null;
+  private sceneGain: GainNode | null = null;
+  private sceneSources: AudioBufferSourceNode[] = [];
+  private sceneTimer: ReturnType<typeof setInterval> | null = null;
 
   /** Must be called from a tap or key press; browsers block sound before that. */
   unlock(): void {
@@ -43,6 +58,7 @@ export class Sound {
       void this.loadSamples();
       this.pickVoice();
       if ('speechSynthesis' in window) window.speechSynthesis.addEventListener?.('voiceschanged', () => this.pickVoice());
+      if (this.scene) this.startScene();
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
@@ -77,7 +93,7 @@ export class Sound {
     const ctx = this.ctx!;
     const src = ctx.createBufferSource();
     src.buffer = pool[i];
-    src.playbackRate.value = rate * (0.96 + Math.random() * 0.08);
+    src.playbackRate.value = rate * this.tilePitch * (0.96 + Math.random() * 0.08);
     const g = ctx.createGain();
     g.gain.value = gain;
     src.connect(g).connect(this.master!);
@@ -136,7 +152,7 @@ export class Sound {
 
   /** One tile struck on the table. `power` 0..1. */
   private clackAt(at: number, power: number): void {
-    const pitch = 0.9 + Math.random() * 0.25;
+    const pitch = this.tilePitch * (0.9 + Math.random() * 0.25);
     // The tile: a very short bright click with a hard resonance.
     this.burst(at, 0.028, 3100 * pitch, 2.2, 0.9 * power);
     this.tone(at, 0.02, 2300 * pitch, 1500 * pitch, 0.22 * power, 'triangle');
@@ -280,7 +296,7 @@ export class Sound {
     if (!this.ready()) return;
     const t = this.ctx!.currentTime + 0.01;
     if (call === 'win') {
-      this.gong(t);
+      this.winAccent(t);
       // The winner tips the hand over: a quick run of tiles hitting the table.
       for (let i = 0; i < 7; i++) {
         const at = t + 0.35 + i * 0.055;
@@ -296,6 +312,158 @@ export class Sound {
       this.block(t + 0.11, call === 'kong' ? 520 : call === 'pong' ? 660 : 880, 0.25);
     }
     if (call !== 'flower') this.speak(call);
+  }
+
+  private winAccent(at: number): void {
+    if (this.winStyle === 'bells') {
+      [784, 987.77, 1174.66].forEach((f, i) => {
+        const t = at + i * 0.2;
+        this.tone(t, 1.8, f, f * 0.997, 0.16);
+        this.tone(t, 1.1, f * 2.76, f * 2.75, 0.05);
+        this.tone(t, 0.6, f * 5.4, f * 5.38, 0.02);
+      });
+    } else if (this.winStyle === 'drums') {
+      // A roll that gets faster, then one hard beat.
+      let t = at;
+      for (let i = 0; i < 9; i++) {
+        this.tone(t, 0.16, 130, 70, 0.28 + i * 0.02);
+        this.burst(t, 0.04, 300, 0.7, 0.18, 'lowpass');
+        t += 0.11 - i * 0.008;
+      }
+      this.tone(t + 0.04, 0.6, 110, 45, 0.6);
+      this.burst(t + 0.04, 0.09, 500, 0.7, 0.35, 'lowpass');
+    } else {
+      this.gong(at);
+    }
+  }
+
+  /** Plays a winning hand sound once, so the player can hear it in the shop. */
+  previewWin(style: WinStyle): void {
+    if (!this.ready()) return;
+    const keep = this.winStyle;
+    this.winStyle = style;
+    this.winAccent(this.ctx!.currentTime + 0.02);
+    this.winStyle = keep;
+  }
+
+  /** Silences music and room sounds while the page is hidden, and brings them back after. */
+  hush(hidden: boolean): void {
+    if (!this.ctx || !this.sceneGain) return;
+    this.sceneGain.gain.setTargetAtTime(hidden ? 0 : 1, this.ctx.currentTime, 0.15);
+  }
+
+  /** Starts background music and room sounds. 'off' leaves either one out. */
+  setScene(music: string, ambience: string): void {
+    this.stopScene();
+    if (music === 'off' && ambience === 'off') return;
+    this.scene = { music, ambience };
+    if (this.ctx) this.startScene();
+  }
+
+  stopScene(): void {
+    this.scene = null;
+    if (this.sceneTimer !== null) clearInterval(this.sceneTimer);
+    this.sceneTimer = null;
+    const gain = this.sceneGain;
+    const sources = this.sceneSources;
+    this.sceneGain = null;
+    this.sceneSources = [];
+    if (!gain || !this.ctx) return;
+    // Fade out, so the sound does not stop with a click.
+    const now = this.ctx.currentTime;
+    gain.gain.setValueAtTime(gain.gain.value, now);
+    gain.gain.linearRampToValueAtTime(0, now + 0.4);
+    setTimeout(() => {
+      for (const s of sources) s.stop();
+      gain.disconnect();
+    }, 500);
+  }
+
+  private startScene(): void {
+    const ctx = this.ctx;
+    const scene = this.scene;
+    if (!ctx || !scene || !this.master) return;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0, ctx.currentTime);
+    out.gain.linearRampToValueAtTime(1, ctx.currentTime + 1.2);
+    out.connect(this.master);
+    this.sceneGain = out;
+
+    if (scene.ambience === 'rain') {
+      // Two bands of noise: the hiss of the rain and the low sound of it on the roof.
+      for (const [type, freq, level] of [['highpass', 1400, 0.035], ['lowpass', 420, 0.05]] as const) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noise;
+        src.loop = true;
+        const filter = ctx.createBiquadFilter();
+        filter.type = type;
+        filter.frequency.value = freq;
+        const g = ctx.createGain();
+        g.gain.value = level;
+        src.connect(filter).connect(g).connect(out);
+        src.start(ctx.currentTime, Math.random() * 0.5);
+        this.sceneSources.push(src);
+      }
+    }
+
+    const tune = TUNES[scene.music];
+    let nextNote = ctx.currentTime + 0.6;
+    let nextChirp = ctx.currentTime + 0.4;
+    let at = 3;
+    let count = 0;
+    const pluck = (t: number, freq: number, level: number, dur: number) => {
+      for (const [ratio, share, type] of [[1, 1, 'triangle'], [2, 0.25, 'sine']] as const) {
+        const osc = ctx.createOscillator();
+        osc.type = type;
+        osc.frequency.value = freq * ratio;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(level * share, t + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        osc.connect(g).connect(out);
+        osc.start(t);
+        osc.stop(t + dur + 0.05);
+      }
+    };
+    const chirp = (t: number, freq: number) => {
+      for (let i = 0; i < 3; i++) {
+        const osc = ctx.createOscillator();
+        osc.frequency.value = freq;
+        const g = ctx.createGain();
+        const start = t + i * 0.055;
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.exponentialRampToValueAtTime(0.012, start + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, start + 0.04);
+        osc.connect(g).connect(out);
+        osc.start(start);
+        osc.stop(start + 0.06);
+      }
+    };
+    // Notes are booked a little ahead of time, so the tune keeps steady when the page is busy.
+    const book = () => {
+      const until = ctx.currentTime + 0.8;
+      // A page that was in the background starts again from now, not with a burst of late notes.
+      if (nextNote < ctx.currentTime - 0.5) nextNote = ctx.currentTime + 0.1;
+      if (nextChirp < ctx.currentTime - 0.5) nextChirp = ctx.currentTime + 0.1;
+      while (tune && nextNote < until) {
+        if (count % tune.bassEvery === 0) pluck(nextNote, tune.bass, 0.05, 2.4);
+        if (Math.random() > tune.rest) {
+          // The tune walks up and down the scale in small steps.
+          at = Math.max(0, Math.min(tune.notes.length - 1, at + Math.floor(Math.random() * 5) - 2));
+          pluck(nextNote, tune.notes[at], 0.055, 1.5);
+        }
+        count++;
+        nextNote += tune.step;
+      }
+      while (scene.ambience === 'crickets' && nextChirp < until) {
+        chirp(nextChirp, 4100 + Math.random() * 500);
+        nextChirp += 0.5 + Math.random() * 0.9;
+      }
+    };
+    if (tune || scene.ambience === 'crickets') {
+      book();
+      this.sceneTimer = setInterval(book, 250);
+    }
   }
 
   /** Points changing hands. */

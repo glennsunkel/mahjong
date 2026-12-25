@@ -8,6 +8,8 @@ import { skillRank } from '../engine/personalities';
 import { ACHIEVEMENTS, CAREER, RANKS, STARTER_TABLES, STARTER_TILES, TOURNAMENT, TOURNAMENTS, VENUES, type AchievementDef, type Rank, type Venue } from './config';
 import { ROSTER, rosterByName, type RosterPlayer } from './roster';
 import type { TournamentState } from './tournament';
+import { COLLECTOR_ITEMS, type Slot } from './catalogue';
+import { HOME_ID, boughtCount, homeVenue } from './shop';
 
 /** The player's own entry in rankings and tournament tables. */
 export const YOU = 'you';
@@ -42,6 +44,8 @@ export interface CareerStats {
   /** Final tables reached. */
   finals: number;
   prizeMoney: number;
+  /** Money spent in the shop. It is not counted as money lost at the table. */
+  spent: number;
   /** Games won after being in last place. */
   comebacks: number;
   /** The highest skill level, counted from 1, at a table the player won. */
@@ -115,6 +119,10 @@ export interface Career {
   trophies: Record<string, Trophy>;
   /** Achievement id to the time it was earned. */
   achievements: Record<string, number>;
+  /** Shop item id to the time it was bought. */
+  owned: Record<string, number>;
+  /** The item in use for each slot. The tile set, the table and the avatar are kept in the fields above. */
+  using: Partial<Record<Slot, string>>;
 }
 
 export interface Settlement extends GameSummary {
@@ -149,7 +157,7 @@ export function newCareer(name: string, avatar: number, tiles: string, table: st
     createdAt: now,
     wallet: 0,
     reputation: 0,
-    stats: { games: 0, gamesWon: 0, hands: 0, handsWon: 0, selfDrawWins: 0, discardWins: 0, dealtIn: 0, streak: 0, longestStreak: 0, biggestHandTai: 0, mostValuableHand: 0, earned: 0, lost: 0, highestBalance: 0, venues: {}, tournamentsEntered: 0, tournamentsWon: 0, finals: 0, prizeMoney: 0, comebacks: 0, bestBeaten: 0 },
+    stats: { games: 0, gamesWon: 0, hands: 0, handsWon: 0, selfDrawWins: 0, discardWins: 0, dealtIn: 0, streak: 0, longestStreak: 0, biggestHandTai: 0, mostValuableHand: 0, earned: 0, lost: 0, highestBalance: 0, venues: {}, tournamentsEntered: 0, tournamentsWon: 0, finals: 0, prizeMoney: 0, spent: 0, comebacks: 0, bestBeaten: 0 },
     ledger: [],
     recent: [],
     active: null,
@@ -160,6 +168,8 @@ export function newCareer(name: string, avatar: number, tiles: string, table: st
     rankBest: ROSTER.length + 1,
     trophies: {},
     achievements: {},
+    owned: {},
+    using: {},
   };
   pay(career, CAREER.startingMoney, 'Starting money', now);
   // Starting money is not winnings.
@@ -167,7 +177,11 @@ export function newCareer(name: string, avatar: number, tiles: string, table: st
   return career;
 }
 
-export const venueById = (id: string): Venue | undefined => (id === RECOVERY_VENUE.id ? RECOVERY_VENUE : VENUES.find((v) => v.id === id));
+/** The home game depends on the career's room, so it needs the career. */
+export function venueById(id: string, career?: Career): Venue | undefined {
+  if (id === HOME_ID) return career ? homeVenue(career) : undefined;
+  return id === RECOVERY_VENUE.id ? RECOVERY_VENUE : VENUES.find((v) => v.id === id);
+}
 
 export function rankOf(reputation: number): Rank {
   let rank = RANKS[0];
@@ -215,6 +229,14 @@ export function pay(career: Career, amount: number, label: string, now: number):
   else career.stats.lost -= amount;
   career.stats.highestBalance = Math.max(career.stats.highestBalance, career.wallet);
   career.ledger.unshift({ at: now, label, amount, balance: career.wallet });
+  career.ledger.length = Math.min(career.ledger.length, CAREER.ledgerLimit);
+}
+
+/** Takes money for something bought. It goes in the ledger, and it is counted as spending, not as a loss. */
+export function spend(career: Career, amount: number, label: string, now: number): void {
+  career.wallet -= amount;
+  career.stats.spent += amount;
+  career.ledger.unshift({ at: now, label, amount: -amount, balance: career.wallet });
   career.ledger.length = Math.min(career.ledger.length, CAREER.ledgerLimit);
 }
 
@@ -276,7 +298,7 @@ export function tallyGame(career: Career, scores: number[], opponents: (RosterPl
 export function recordHand(career: Career, result: HandResult, match: MatchState): void {
   const game = career.active;
   if (!game) return;
-  const venue = venueById(game.venueId);
+  const venue = venueById(game.venueId, career);
   if (!venue) return;
   game.match = match;
   game.handReputation += tallyHand(career, result, pointMoney(venue)) * venue.reputation;
@@ -292,7 +314,7 @@ export const placeOf = (scores: number[], seat = 0): number => 1 + scores.filter
  */
 export function settleGame(career: Career, now: number): Settlement | null {
   const game = career.active;
-  const venue = game && venueById(game.venueId);
+  const venue = game && venueById(game.venueId, career);
   if (!game || !venue) {
     career.active = null;
     return null;
@@ -391,6 +413,7 @@ const EARNED: Record<string, (c: Career) => boolean> = {
   'top-ten': (c) => c.rankBest <= 10,
   'number-one': (c) => c.rankBest <= 1,
   'world-champion': (c) => !!c.trophies['world-championship'],
+  collector: (c) => boughtCount(c) >= COLLECTOR_ITEMS,
   'living-legend': (c) => TOURNAMENTS.filter((t) => t.major).every((t) => !!c.trophies[t.id]),
 };
 
@@ -420,5 +443,7 @@ export function upgradeCareer(c: Career): Career {
   c.rankBest ??= blank.rankBest;
   c.trophies ??= {};
   c.achievements ??= {};
+  c.owned ??= {};
+  c.using ??= {};
   return c;
 }

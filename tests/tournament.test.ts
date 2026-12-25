@@ -3,6 +3,7 @@ import { newMatch } from '../src/engine/game';
 import { SKILLS, STYLES, SKILL_PROFILES, STYLE_PROFILES, skillRank } from '../src/engine/personalities';
 import { seededRng } from '../src/engine/tiles';
 import { ACHIEVEMENTS, TOURNAMENTS, VENUES } from '../src/career/config';
+import { CATALOGUE } from '../src/career/catalogue';
 import { YOU, newCareer, opponentsOf, upgradeCareer, worldRank, worldRanking, type Career } from '../src/career/career';
 import { ROSTER, rosterPlayer } from '../src/career/roster';
 import { makeTableSim } from '../src/career/simulate';
@@ -257,6 +258,8 @@ describe('achievements and older saves', () => {
     c.rankBest = 1;
     for (const t of TOURNAMENTS) await win(c, t.id);
     c.stats.bestBeaten = 5;
+    // Twenty bought items, for the Collector.
+    for (let n = 0; n < 20; n++) c.owned[CATALOGUE.filter((i) => i.price > 0)[n].id] = 1;
     await win(c, 'rookie-cup');
     expect(Object.keys(c.achievements).sort()).toEqual(ACHIEVEMENTS.map((a) => a.id).sort());
   });

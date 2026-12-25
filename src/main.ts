@@ -25,8 +25,10 @@ import { closePanel, esc, initPanel, on, openPanel } from './ui/panel';
 import { SaveStore, memoryStorage, type KeyValue, type SyncState } from './save/store';
 import { combineBest, combineSettings } from './save/merge';
 import { createAccount, rememberedUser, type AccountUser } from './save/account';
-import { CAREER, STARTER_TABLES, STARTER_TILES, TOURNAMENTS, VENUES, type TournamentDef, type Venue } from './career/config';
-import { RECOVERY_VENUE, careerKey, formatMoney, opponentsOf, pointMoney, recordHand, settleGame, startGame, type Career } from './career/career';
+import { CAREER, TOURNAMENTS, VENUES, type TournamentDef, type Venue } from './career/config';
+import { HOME_ID, using } from './career/shop';
+import type { WinStyle } from './ui/audio';
+import { careerKey, formatMoney, opponentsOf, pointMoney, recordHand, settleGame, startGame, type Career } from './career/career';
 import type { RosterPlayer } from './career/roster';
 import { makeTableSim } from './career/simulate';
 import { enterTournament, finishTable, playsAs, recordTournamentHand, stageName, startTable, tableOpponents, tournamentById } from './career/tournament';
@@ -868,19 +870,57 @@ function leaveTable(): void {
   if (careerRun) {
     careerRun = null;
     NAMES.splice(0, NAMES.length, ...QUICK_NAMES);
-    applyLook(null, null);
+    applyLook(null);
     applySettings();
   }
 }
 
-/** Colours of the table cloth and the tile backs. Null puts the usual green back. */
-function applyLook(felt: readonly [string, string] | null, back: readonly [string, string] | null): void {
-  const style = document.documentElement.style;
-  const put = (name: string, value: string | undefined) => (value ? style.setProperty(name, value) : style.removeProperty(name));
-  put('--felt', felt?.[0]);
-  put('--felt-deep', felt?.[1]);
-  put('--back', back?.[0]);
-  put('--back-deep', back?.[1]);
+/**
+ * Dresses the table for a career game: the player's tile set, nameplate, dealer marker, victory effect and sounds,
+ * on the cloth of the place the game is played. The player's own table is used for a game at home.
+ * Null puts everything back to the usual look and stops the music.
+ */
+function applyLook(look: { career: Career; venue: Venue } | null): void {
+  const root = document.documentElement;
+  const put = (name: string, value: string | undefined) => (value ? root.style.setProperty(name, value) : root.style.removeProperty(name));
+  const mark = (name: string, value: string | undefined) => (value ? root.setAttribute(name, value) : root.removeAttribute(name));
+  if (!look) {
+    for (const name of ['--felt', '--felt-deep', '--rim', '--back', '--back-deep', '--face-1', '--face-2', '--face-3', '--edge', '--edge-deep', '--trim', '--tile-glow', '--dealer-a', '--dealer-b', '--dealer-ink', '--plate-a', '--plate-b', '--plate-ink']) put(name, undefined);
+    mark('data-plate', undefined);
+    mark('data-victory', undefined);
+    sound.tilePitch = 1;
+    sound.winStyle = 'gong';
+    sound.stopScene();
+    return;
+  }
+  const { career, venue } = look;
+  const tiles = using(career, 'tiles');
+  const dealer = using(career, 'dealer');
+  const plate = using(career, 'nameplate');
+  const victory = using(career, 'victory');
+  put('--felt', venue.felt[0]);
+  put('--felt-deep', venue.felt[1]);
+  put('--rim', venue.id === HOME_ID ? using(career, 'table').rim : undefined);
+  put('--back', tiles.back?.[0]);
+  put('--back-deep', tiles.back?.[1]);
+  put('--face-1', tiles.face?.[0]);
+  put('--face-2', tiles.face?.[1]);
+  put('--face-3', tiles.face?.[2]);
+  put('--edge', tiles.edge?.[0]);
+  put('--edge-deep', tiles.edge?.[1]);
+  put('--trim', tiles.trim);
+  put('--tile-glow', tiles.glow);
+  put('--dealer-a', dealer.colours?.[0]);
+  put('--dealer-b', dealer.colours?.[1]);
+  put('--dealer-ink', dealer.ink);
+  put('--plate-a', plate.colours?.[0]);
+  put('--plate-b', plate.colours?.[1]);
+  put('--plate-ink', plate.ink);
+  mark('data-plate', plate.colours ? plate.id : undefined);
+  mark('data-victory', victory.key === 'classic' ? undefined : victory.key);
+  sound.tilePitch = tiles.pitch ?? 1;
+  sound.winStyle = (using(career, 'winSound').key ?? 'gong') as WinStyle;
+  sound.setScene(using(career, 'music').key ?? 'off', using(career, 'ambience').key ?? 'off');
 }
 
 async function runMatch(m: MatchState, run: CareerRun | null = null): Promise<void> {
@@ -891,10 +931,8 @@ async function runMatch(m: MatchState, run: CareerRun | null = null): Promise<vo
   if (run) {
     careerRun = run;
     NAMES.splice(0, NAMES.length, run.career.name, run.opponents[0].name, run.opponents[1].name);
-    const ownTable = STARTER_TABLES.find((t) => t.id === run.career.table)?.felt;
     // A tournament is held at a venue that fits its size.
-    const venue = run.venue ?? VENUES[Math.min(VENUES.length - 1, TOURNAMENTS.indexOf(run.event!))];
-    applyLook(venue.id === RECOVERY_VENUE.id && ownTable ? ownTable : venue.felt, STARTER_TILES.find((t) => t.id === run.career.tiles)?.back ?? null);
+    applyLook({ career: run.career, venue: run.venue ?? VENUES[Math.min(VENUES.length - 1, TOURNAMENTS.indexOf(run.event!))] });
     applySettings();
   }
   const persist = () => (run ? save(careerKey(run.slot), run.career) : save(MATCH_KEY, m));
@@ -969,7 +1007,16 @@ const careerScreens = createCareerScreens({
   },
   back: () => showMenu(),
   coins: () => sound.coins(),
+  listen(item) {
+    sound.unlock();
+    if (item.slot === 'winSound') return sound.previewWin((item.key ?? 'gong') as WinStyle);
+    // A short sample of the music or the room sounds.
+    const sample = ++listenId;
+    sound.setScene(item.slot === 'music' ? (item.key ?? 'off') : 'off', item.slot === 'ambience' ? (item.key ?? 'off') : 'off');
+    setTimeout(() => sample === listenId && !careerRun && sound.stopScene(), 7000);
+  },
 });
+let listenId = 0;
 
 /** The player's table in the tournament they are in. */
 function tournamentRun(slot: number, career: Career): CareerRun | null {
@@ -1244,6 +1291,8 @@ window.addEventListener('pagehide', () => {
 });
 window.addEventListener('online', () => void store.sync());
 document.addEventListener('visibilitychange', () => {
+  // Music and room sounds stop while the game is not on screen.
+  sound.hush(document.visibilityState !== 'visible');
   if (document.visibilityState === 'visible') void store.sync();
   else void store.flush();
 });

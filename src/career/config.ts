@@ -1,5 +1,6 @@
 /**
  * Every number career mode uses is in this file, so the balance can be changed without touching the rules.
+ * Shop prices are the exception: they are with the items, in catalogue.ts.
  */
 import type { Skill } from '../engine/personalities';
 
@@ -194,7 +195,7 @@ export const STARTER_TILES: BackChoice[] = [
 ];
 
 /** Parts of the career document that are planned for later versions. They are shown as not built yet. */
-export const LATER: string[] = ['World map', 'Rivals', 'Seasons', 'Sponsorships', 'Shop', 'My Mahjong room', 'My club'];
+export const LATER: string[] = ['World map', 'Rivals', 'Seasons', 'Sponsorships', 'My club'];
 
 // ------------------------------------------------------------------ tournaments
 
@@ -271,5 +272,6 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'top-ten', name: 'Top Ten', text: 'Reach the top ten of the world ranking.' },
   { id: 'number-one', name: 'Number One', text: 'Reach first place in the world ranking.' },
   { id: 'world-champion', name: 'World Champion', text: 'Win the World Mahjong Championship.' },
+  { id: 'collector', name: 'Collector', text: 'Buy 20 items in the shop.' },
   { id: 'living-legend', name: 'Living Legend', text: 'Win every major championship.' },
 ];

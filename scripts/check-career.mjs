@@ -99,7 +99,7 @@ for (const [name, viewport] of [['desktop', { width: 1366, height: 768 }], ['pho
 
   // Venues.
   await page.click('[data-act="play"]');
-  check(`${name}: two venues are open, six are locked`, (await page.$$('.venue:not(.locked)')).length === 2 && (await page.$$('.venue.locked')).length === 6);
+  check(`${name}: the home game and two venues are open, six are locked`, (await page.$$('.venue:not(.locked)')).length === 3 && (await page.$$('.venue.locked')).length === 6);
   await shot('venues');
   await page.click('[data-venue="coffee"]');
   await page.waitForSelector('.plate-name');

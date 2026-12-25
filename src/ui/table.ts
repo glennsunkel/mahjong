@@ -104,7 +104,7 @@ export class TableView {
     this.roundLabel = document.querySelector('.round-label')!;
     for (let s = 0; s < PLAYERS; s++) {
       const plate = document.createElement('div');
-      plate.className = 'plate';
+      plate.className = s === 0 ? 'plate own' : 'plate';
       root.querySelector('.plate-layer')!.appendChild(plate);
       this.plates.push(plate);
     }
@@ -600,7 +600,7 @@ export class TableView {
     if (!pos) return;
     const b = BANNER[call];
     const el = document.createElement('div');
-    el.className = `banner banner-${call}`;
+    el.className = `banner banner-${call}${seat === 0 ? ' own' : ''}`;
     el.style.left = `${pos.x}px`;
     el.style.top = `${pos.y}px`;
     el.innerHTML = `<span class="banner-glyph">${glyphSvg(b.glyph, 'currentColor')}</span><span class="banner-label">${b.label}</span>`;
