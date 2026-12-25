@@ -195,7 +195,7 @@ export const STARTER_TILES: BackChoice[] = [
 ];
 
 /** Parts of the career document that are planned for later versions. They are shown as not built yet. */
-export const LATER: string[] = ['My club', 'Club tournaments', 'Legendary opponents', 'Hall of Fame', 'Title defences'];
+export const LATER: string[] = [];
 
 // ------------------------------------------------------------------ tournaments
 
@@ -225,7 +225,7 @@ export interface TournamentDef {
 
 /** What makes a calendar event different from a ladder tournament. The events are in world.ts. */
 export interface SpecialEvent {
-  kind: 'city' | 'invitational' | 'rival';
+  kind: 'city' | 'invitational' | 'rival' | 'legend' | 'club';
   /** The first and the last day of the season the event can be entered. */
   days: [number, number];
   /** City event: the destination, by its code. Its field is the local players. */
@@ -291,5 +291,6 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'world-champion', name: 'World Champion', text: 'Win the World Mahjong Championship.' },
   { id: 'collector', name: 'Collector', text: 'Buy 20 items in the shop.' },
   { id: 'globetrotter', name: 'Globetrotter', text: 'Win a game in every destination of the world map.' },
+  { id: 'hall-of-fame', name: 'Hall of Fame', text: 'Complete the ultimate career milestones.' },
   { id: 'living-legend', name: 'Living Legend', text: 'Win every major championship.' },
 ];

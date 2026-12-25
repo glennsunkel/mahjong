@@ -1,4 +1,5 @@
 /** Screens of the wider career: season calendar, world map, destinations, rivals, sponsors and challenges. The rules are in depth.ts. */
+import { defending } from './endgame';
 import { personalityLabel } from '../engine/personalities';
 import { closePanel, esc, on, openPanel } from '../ui/panel';
 import { miniTile } from '../ui/tileArt';
@@ -51,7 +52,7 @@ export function createDepthScreens(ctx: DepthContext) {
       <div class="venue-text">
         <b>${esc(def.name)} <small>${KIND[sp.kind]}${where ? ` · ${where}` : ''}</small></b>
         <span>${esc(def.blurb)}</span>
-        <span>${def.players} players · ${def.entryFee ? `entry ${formatMoney(def.entryFee)}` : 'no entry fee'} · first prize ${formatMoney(prizeFor(def, 1))} · ${def.stageRounds.map((r, i) => `${stageName(def, i).toLowerCase()}: ${roundsText(r)}`).join(', ')}</span>
+        <span>${def.players} players · ${defending(career, def) ? 'no entry fee for the defending champion' : def.entryFee ? `entry ${formatMoney(def.entryFee)}` : 'no entry fee'} · first prize ${formatMoney(prizeFor(def, 1))} · ${def.stageRounds.map((r, i) => `${stageName(def, i).toLowerCase()}: ${roundsText(r)}`).join(', ')}</span>
         ${state[status] ? `<span class="${status === 'open' ? 'won' : ''}">${state[status]}</span>` : ''}
         ${!access.open && status !== 'played' && status !== 'missed' && status !== 'coming' ? `<span class="why">${access.reason}</span>` : ''}
       </div>
@@ -130,6 +131,8 @@ export function createDepthScreens(ctx: DepthContext) {
           : `<p class="sub">No awards this season. Play more games, win a tournament or climb the world ranking to earn them.</p>`
       }
       ${r.sponsor ? `<p class="notice">${esc(r.sponsor)}</p>` : ''}
+      ${r.takings ? `<p class="notice good" data-takings>Your club's takings of ${formatMoney(r.takings)} were paid into your wallet.</p>` : ''}
+      ${r.lost?.length ? `<p class="notice" data-lost>You did not win ${r.lost.length === 1 ? 'this title' : 'these titles'} again this season, so you no longer hold ${r.lost.length === 1 ? 'it' : 'them'}: ${r.lost.map(esc).join(', ')}. The trophies stay in your cabinet.</p>` : ''}
       <p class="sub">Season ${r.season + 1} starts now. Every event is back on the calendar.</p>
       <div class="btn-row"><button class="btn" data-act="on">Start season ${r.season + 1}</button></div>
     `);

@@ -127,6 +127,7 @@ const TILE_SETS: Item[] = [
   { id: 'neon', slot: 'tiles', name: 'Futuristic neon tiles', text: 'Dark backs with a line of light around every tile.', rarity: 'legendary', price: 600000, back: ['#1b1040', '#0a0620'], face: ['#ffffff', '#f2f6ff', '#dde4fb'], edge: ['#3a2b7a', '#1b1040'], trim: '#3df2ff', glow: 'rgba(61, 242, 255, 0.55)', pitch: 1.15 },
   { id: 'sponsor-bamboo', slot: 'tiles', name: 'Golden Bamboo tiles', text: 'The house set of the Golden Bamboo Tile Company, with their gold line.', rarity: 'rare', price: 0, earned: { gift: 'Given by the Golden Bamboo Tile Company when you sign with them.' }, back: ['#d9a82a', '#8f6a12'], face: ['#fffdf2', '#f6eed2', '#e6d7a6'], edge: ['#d6c59a', '#ad9866'], trim: '#c9952a', pitch: 0.92 },
   { id: 'moon', slot: 'tiles', name: 'Moonlight tiles', text: 'Silver-white tiles, made for the Mid-Autumn Masters.', rarity: 'championship', price: 0, earned: { trophy: 'mid-autumn-masters' }, back: ['#39456b', '#141b33'], face: ['#ffffff', '#f3f5fb', '#dfe3f0'], edge: ['#c3c9dc', '#8e96b3'], trim: '#c9d2f0', glow: 'rgba(200, 212, 255, 0.4)', pitch: 1.1 },
+  { id: 'nine-dragons', slot: 'tiles', name: 'Tiles of the Nine Dragons', text: 'The set the Old Master plays with. There is one other in the world.', rarity: 'championship', price: 0, earned: { achievement: 'hall-of-fame' }, back: ['#0f3b4a', '#041820'], face: ['#fffdf5', '#f3ecd6', '#dfd2a8'], edge: ['#d9b45a', '#7a5a14'], trim: '#d9b45a', glow: 'rgba(120, 220, 230, 0.4)', pitch: 0.95 },
   { id: 'championship', slot: 'tiles', name: 'Limited-edition championship tiles', text: 'Black and gold. Given only to the winner of a national title.', rarity: 'championship', price: 0, earned: { trophy: 'national-open' }, back: ['#1a1a20', '#000000'], face: IVORY, edge: ['#d9b45a', '#8a6a22'], trim: '#f1dc9c', glow: 'rgba(241, 220, 156, 0.4)', pitch: 1 },
 ];
 
@@ -184,6 +185,9 @@ const PLAYER: Item[] = [
 
   { id: 'frame-dragon', slot: 'frame', name: 'Dragon boat frame', text: 'Red and green, for the winner of the Dragon Boat Invitational.', rarity: 'championship', price: 0, earned: { trophy: 'dragon-boat-invitational' }, key: 'dragon' },
   { id: 'frame-silk', slot: 'frame', name: 'Silk Road frame', text: 'A frame of woven silver.', rarity: 'legendary', price: 0, earned: { gift: 'Given by Silk Road Apparel when you meet their goal.' }, key: 'silk' },
+
+  { id: 'frame-hall', slot: 'frame', name: 'Hall of Fame frame', text: 'Laurel gold, for members of the Hall of Fame.', rarity: 'championship', price: 0, earned: { achievement: 'hall-of-fame' }, key: 'hall' },
+  { id: 'title-hall', slot: 'title', name: 'Hall of Famer', text: 'For entering the Hall of Fame.', rarity: 'championship', price: 0, earned: { achievement: 'hall-of-fame' } },
 
   { id: 'title-newcomer', slot: 'title', name: 'Newcomer', text: 'Where everybody starts.', rarity: 'common', price: 0 },
   { id: 'title-regular', slot: 'title', name: 'Club Regular', text: 'For players who reach the rank Club Player.', rarity: 'uncommon', price: 0, earned: { rank: 3 } },

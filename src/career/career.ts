@@ -11,6 +11,7 @@ import type { TournamentState } from './tournament';
 import { COLLECTOR_ITEMS, type Slot } from './catalogue';
 import { HOME_ID, boughtCount, homeVenue } from './shop';
 import { DESTINATIONS } from './world';
+import { CLUB_ID, clubVenue, inHall, type Club, type Held } from './endgame';
 import { cityOfVenue, cityVenue, newChallenges, newSeason, onGame, onHand, type ChallengeState, type Contract, type News, type SeasonReview, type SeasonState } from './depth';
 
 /** The player's own entry in rankings and tournament tables. */
@@ -55,6 +56,15 @@ export interface CareerStats {
   /** Tournaments won with one of the three basic tile sets. */
   basicTitles: number;
   invitationalsWon: number;
+  /** Titles won again by the player who held them. */
+  titleDefences: number;
+  /** Seasons finished first in the world ranking. */
+  seasonsAtOne: number;
+  /** Takings collected from the club. */
+  clubIncome: number;
+  /** The most tournaments won and the most prize money in one season. */
+  bestSeasonTitles: number;
+  bestSeasonPrize: number;
   /** Games won after being in last place. */
   comebacks: number;
   /** The highest skill level, counted from 1, at a table the player won. */
@@ -163,6 +173,12 @@ export interface Career {
   news: News[];
   /** Games won in each destination, by its code. */
   cityWins: Record<string, number>;
+  /** The player's own Mahjong club. */
+  club: Club | null;
+  /** Matches won against each legend, by the legend's id. */
+  legendWins: Record<string, number>;
+  /** Titles the player holds, by event id. A title is lost when a season passes without winning it again. */
+  held: Record<string, Held>;
 }
 
 export interface Settlement extends GameSummary {
@@ -197,7 +213,7 @@ export function newCareer(name: string, avatar: number, tiles: string, table: st
     createdAt: now,
     wallet: 0,
     reputation: 0,
-    stats: { games: 0, gamesWon: 0, hands: 0, handsWon: 0, selfDrawWins: 0, discardWins: 0, dealtIn: 0, streak: 0, longestStreak: 0, biggestHandTai: 0, mostValuableHand: 0, earned: 0, lost: 0, highestBalance: 0, venues: {}, tournamentsEntered: 0, tournamentsWon: 0, finals: 0, prizeMoney: 0, spent: 0, tableWinnings: 0, rivalsBeaten: 0, basicTitles: 0, invitationalsWon: 0, comebacks: 0, bestBeaten: 0 },
+    stats: { games: 0, gamesWon: 0, hands: 0, handsWon: 0, selfDrawWins: 0, discardWins: 0, dealtIn: 0, streak: 0, longestStreak: 0, biggestHandTai: 0, mostValuableHand: 0, earned: 0, lost: 0, highestBalance: 0, venues: {}, tournamentsEntered: 0, tournamentsWon: 0, finals: 0, prizeMoney: 0, spent: 0, tableWinnings: 0, rivalsBeaten: 0, basicTitles: 0, invitationalsWon: 0, titleDefences: 0, seasonsAtOne: 0, clubIncome: 0, bestSeasonTitles: 0, bestSeasonPrize: 0, comebacks: 0, bestBeaten: 0 },
     ledger: [],
     recent: [],
     active: null,
@@ -218,6 +234,9 @@ export function newCareer(name: string, avatar: number, tiles: string, table: st
     sponsor: null,
     news: [],
     cityWins: {},
+    club: null,
+    legendWins: {},
+    held: {},
   };
   career.season = newSeason(career, 1);
   pay(career, CAREER.startingMoney, 'Starting money', now);
@@ -229,6 +248,8 @@ export function newCareer(name: string, avatar: number, tiles: string, table: st
 /** The home game depends on the career's room, so it needs the career. */
 export function venueById(id: string, career?: Career): Venue | undefined {
   if (id === HOME_ID) return career ? homeVenue(career) : undefined;
+  // A club game keeps the two house members it was started with.
+  if (id === CLUB_ID) return career ? clubVenue(career, career.active?.venueId === id && career.active.guests ? career.active.guests : VENUES[VENUES.length - 1].opponents) : undefined;
   const city = cityOfVenue(id);
   // The two local players are the ones the game was started with.
   if (city) return cityVenue(city, career?.active?.venueId === id && career.active.guests ? career.active.guests : [VENUES[0].opponents[0], VENUES[0].opponents[1]]);
@@ -467,6 +488,7 @@ const EARNED: Record<string, (c: Career) => boolean> = {
   'top-ten': (c) => c.rankBest <= 10,
   'number-one': (c) => c.rankBest <= 1,
   'world-champion': (c) => !!c.trophies['world-championship'],
+  'hall-of-fame': (c) => inHall(c),
   globetrotter: (c) => DESTINATIONS.every((d) => (c.cityWins[d.code] ?? 0) > 0),
   collector: (c) => boughtCount(c) >= COLLECTOR_ITEMS,
   'living-legend': (c) => TOURNAMENTS.filter((t) => t.major).every((t) => !!c.trophies[t.id]),
@@ -508,5 +530,8 @@ export function upgradeCareer(c: Career): Career {
   c.sponsor ??= null;
   c.news ??= [];
   c.cityWins ??= {};
+  c.club ??= null;
+  c.legendWins ??= {};
+  c.held ??= {};
   return c;
 }

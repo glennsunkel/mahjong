@@ -27,6 +27,7 @@ import { combineBest, combineSettings } from './save/merge';
 import { createAccount, rememberedUser, type AccountUser } from './save/account';
 import { CAREER, VENUES, type TournamentDef, type Venue } from './career/config';
 import { HOME_ID, using } from './career/shop';
+import { CLUB_ID } from './career/endgame';
 import type { WinStyle } from './ui/audio';
 import { careerKey, formatMoney, opponentsOf, pointMoney, recordHand, settleGame, startGame, type Career } from './career/career';
 import type { RosterPlayer } from './career/roster';
@@ -900,7 +901,8 @@ function applyLook(look: { career: Career; venue: Venue } | null): void {
   const victory = using(career, 'victory');
   put('--felt', venue.felt[0]);
   put('--felt-deep', venue.felt[1]);
-  put('--rim', venue.id === HOME_ID ? using(career, 'table').rim : undefined);
+  // The player's own table stands at home and at their club.
+  put('--rim', venue.id === HOME_ID || venue.id === CLUB_ID ? using(career, 'table').rim : undefined);
   put('--back', tiles.back?.[0]);
   put('--back-deep', tiles.back?.[1]);
   put('--face-1', tiles.face?.[0]);

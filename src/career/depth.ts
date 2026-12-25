@@ -9,6 +9,8 @@ import { RANKS, TOURNAMENTS, type TournamentDef, type Venue } from './config';
 import { formatMoney, pay, person, rankOf, worldRank, type Access, type Career, type PersonRecord } from './career';
 import { ROSTER, rosterPlayer, type RosterPlayer } from './roster';
 import { itemById, using } from './shop';
+import { clubDays, collect, endgameEventById, endgameInvited, isPrivateMatch, loseTitles, titleWon } from './endgame';
+import { LEGENDS } from './endgameData';
 import { AWARDS, CHALLENGES, DAILY_CHALLENGES, DESTINATIONS, MILESTONES, RIVALS, RIVAL_MATCH, SEASON, SPECIAL_EVENTS, SPONSORS, WEEKLY_CHALLENGES, destinationByCode, type AwardDef, type ChallengeDef, type Destination, type Metric, type MilestoneDef, type SponsorDef, type SponsorGoal } from './world';
 
 /** How much bigger rewards are at the career's rank. */
@@ -104,7 +106,8 @@ function noteMeeting(career: Career, id: string, margin: number, completed: bool
     r.bestMargin = Math.max(r.bestMargin ?? 0, margin);
     r.worstMargin = Math.min(r.worstMargin ?? 0, margin);
   }
-  if (!r.rival && r.games >= RIVALS.minGames && heat(r) >= RIVALS.minHeat) {
+  // A legend is met once a season at most. They are above rivalries.
+  if (!r.rival && !LEGENDS.some((l) => l.id === id) && r.games >= RIVALS.minGames && heat(r) >= RIVALS.minHeat) {
     r.rival = now;
     const p = rosterPlayer(id);
     if (p) tell(career, `${p.name} of ${p.home} is now your rival. You have met ${r.games} times.`, now);
@@ -151,6 +154,10 @@ export interface SeasonReview {
   awards: Award[];
   /** How the sponsor's contract ended, in words. */
   sponsor: string | null;
+  /** Titles the player held and did not win again this season, by name. */
+  lost?: string[];
+  /** What the club took this season and had not been collected. */
+  takings?: number;
 }
 
 const RIVAL_PREFIX = 'rival:';
@@ -181,7 +188,7 @@ function rivalMatchDef(id: string): TournamentDef | undefined {
 
 /** A calendar event by its id. */
 export function eventById(id: string): TournamentDef | undefined {
-  return id.startsWith(RIVAL_PREFIX) ? rivalMatchDef(id) : SPECIAL_EVENTS.find((e) => e.id === id);
+  return id.startsWith(RIVAL_PREFIX) ? rivalMatchDef(id) : (SPECIAL_EVENTS.find((e) => e.id === id) ?? endgameEventById(id));
 }
 
 /** A tournament, a city event, an invitational or a rival's match by its id. */
@@ -209,6 +216,7 @@ export function invited(career: Career, def: TournamentDef): Access {
   const sp = def.special;
   if (sp?.kind === 'city') return destinationAccess(career, destinationByCode(sp.home!)!);
   if (sp?.kind === 'invitational' && career.reputation < sp.reputation!) return { open: false, reason: `Invitations go to players with ${sp.reputation!.toLocaleString()} reputation.` };
+  if (sp?.kind === 'legend' || sp?.kind === 'club') return endgameInvited(career, def);
   return { open: true };
 }
 
@@ -232,7 +240,7 @@ export function eventAccess(career: Career, def: TournamentDef): Access {
   if (career.season.day < from) return { open: false, reason: `It starts on day ${from}.` };
   if (career.tournament) return { open: false, reason: 'You are in another tournament.' };
   if (career.active) return { open: false, reason: 'Finish or settle the game you left first.' };
-  if (career.wallet < def.entryFee) return { open: false, reason: `The entry fee is ${formatMoney(def.entryFee)}.` };
+  if (career.wallet < def.entryFee) return { open: false, reason: `${def.special!.kind === 'club' ? 'Hosting costs' : 'The entry fee is'} ${formatMoney(def.entryFee)}.` };
   return { open: true };
 }
 
@@ -273,7 +281,15 @@ export function endSeason(career: Career, now: number): SeasonReview {
   }
   career.sponsor = null;
 
-  const review: SeasonReview = { season: career.season.number, stats: career.season.stats, worldRank: rank, awards, sponsor };
+  // The endgame: seasons at number one, records, titles that were not defended, and the club's takings.
+  const ended = career.season.number;
+  if (rank === 1) career.stats.seasonsAtOne++;
+  career.stats.bestSeasonTitles = Math.max(career.stats.bestSeasonTitles, career.season.stats.titles);
+  career.stats.bestSeasonPrize = Math.max(career.stats.bestSeasonPrize, career.season.stats.prize);
+  const lost = loseTitles(career, ended, eventName);
+  const takings = collect(career, now);
+
+  const review: SeasonReview = { season: ended, stats: career.season.stats, worldRank: rank, awards, sponsor, lost, takings };
   career.seasonsDone++;
   career.season = newSeason(career, career.season.number + 1);
   career.review = review;
@@ -283,6 +299,7 @@ export function endSeason(career: Career, now: number): SeasonReview {
 
 /** Moves the calendar on. The season ends when its last day has passed. */
 export function advanceDays(career: Career, days: number, now: number): void {
+  clubDays(career, Math.max(0, Math.min(days, SEASON.days + 1 - career.season.day)));
   career.season.day += days;
   if (career.season.day > SEASON.days) endSeason(career, now);
 }
@@ -574,7 +591,7 @@ export function onGame(career: Career, g: GameReport, now: number): void {
 
 export function onTournamentEntered(career: Career, def: TournamentDef, now: number): void {
   if (def.special) career.season.done[def.id] = -1;
-  if (def.special?.kind === 'rival') return;
+  if (isPrivateMatch(def)) return;
   career.season.stats.tournaments++;
   count(career, 'tournaments', now);
   sponsorCount(career, 'tournaments', now);
@@ -585,7 +602,14 @@ export function onTournamentEntered(career: Career, def: TournamentDef, now: num
 export function onTournamentDone(career: Career, def: TournamentDef, place: number | null, prize: number, now: number): void {
   const season = career.season;
   if (def.special) season.done[def.id] = place ?? 0;
-  if (def.special?.kind !== 'rival') {
+  const legend = def.special?.kind === 'legend' ? LEGENDS.find((l) => def.special!.fieldIds![0] === l.id) : undefined;
+  if (legend && place === 1) {
+    career.legendWins[legend.id] = (career.legendWins[legend.id] ?? 0) + 1;
+    if (career.legendWins[legend.id] === 1) tell(career, `You have defeated ${legend.name}. Few players ever have.`, now);
+  }
+  if (def.special?.kind === 'club' && career.club) career.club.hosted++;
+  if (place === 1 && titleWon(career, def)) tell(career, `You defended your ${def.name} title. You have now defended it ${career.held[def.id].defences === 1 ? 'once' : `${career.held[def.id].defences} times`}.`, now);
+  if (!isPrivateMatch(def)) {
     season.stats.prize += prize;
     if (place) {
       season.stats.finals++;

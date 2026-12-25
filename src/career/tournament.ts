@@ -12,6 +12,8 @@ import { TOURNAMENT, TOURNAMENTS, type AchievementDef, type Rank, type Tournamen
 import { YOU, awardAchievements, isLast, pay, person, rankOf, tallyGame, tallyHand, worldRank, formatMoney, type Access, type Career } from './career';
 import { ROSTER, rosterPlayer, type RosterPlayer } from './roster';
 import { eventAccess, eventById, onGame, onTournamentDone, onTournamentEntered } from './depth';
+import { defending, feeFor, isPrivateMatch } from './endgame';
+import { DEFENCE } from './endgameData';
 
 export interface TableResult {
   /** The three players. The player's own table lists the player first. */
@@ -95,7 +97,7 @@ export function tournamentAccess(career: Career, def: TournamentDef): Access {
   if (before && !career.trophies[before.id]) return { open: false, reason: `Win the ${before.name} to be invited.` };
   if (career.tournament) return { open: false, reason: 'You are in another tournament.' };
   if (career.active) return { open: false, reason: 'Finish or settle the game you left first.' };
-  if (career.wallet < def.entryFee) return { open: false, reason: `The entry fee is ${formatMoney(def.entryFee)}.` };
+  if (career.wallet < feeFor(career, def)) return { open: false, reason: `The entry fee is ${formatMoney(def.entryFee)}.` };
   return { open: true };
 }
 
@@ -114,8 +116,13 @@ function shuffle<T>(items: T[], rng: Rng): T[] {
 }
 
 /** Picks the computer players for a tournament: from the invited levels first, then the nearest levels. */
-export function pickField(def: TournamentDef, rng: Rng): string[] {
+/** `first` are players who are seated before anyone else: the house members at a club tournament. */
+export function pickField(def: TournamentDef, rng: Rng, first: string[] = []): string[] {
   if (def.special?.fieldIds) return [...def.special.fieldIds];
+  if (first.length) {
+    const rest = pickField(def, rng).filter((id) => !first.includes(id));
+    return [...first, ...rest].slice(0, def.players - 1);
+  }
   if (def.special?.home) {
     // A city event is for the players who live there. Visitors fill the seats that are left.
     const local = (p: RosterPlayer) => (p.id.startsWith(def.special!.home!) ? 0 : 1);
@@ -148,10 +155,11 @@ function seat(ids: string[], rng: Rng): string[][] {
 
 /** Pays the entry fee and draws the first tables. */
 export function enterTournament(career: Career, def: TournamentDef, rng: Rng, now: number): void {
-  if (def.entryFee > 0) pay(career, -def.entryFee, `${def.name} entry fee`, now);
-  if (def.special?.kind !== 'rival') career.stats.tournamentsEntered++;
+  const fee = feeFor(career, def);
+  if (fee > 0) pay(career, -fee, `${def.name} ${def.special?.kind === 'club' ? 'hosting cost' : 'entry fee'}`, now);
+  if (!isPrivateMatch(def)) career.stats.tournamentsEntered++;
   onTournamentEntered(career, def, now);
-  career.tournament = { id: def.id, stage: 0, tables: seat([YOU, ...pickField(def, rng)], rng), history: [], match: null, tablesWon: 0, handReputation: 0, wasLast: false };
+  career.tournament = { id: def.id, stage: 0, tables: seat([YOU, ...pickField(def, rng, def.special?.kind === 'club' ? (career.club?.members ?? []) : [])], rng), history: [], match: null, tablesWon: 0, handReputation: 0, wasLast: false };
 }
 
 /** The two computer players at the player's table. */
@@ -265,7 +273,8 @@ function settleTournament(career: Career, def: TournamentDef, t: TournamentState
   };
 
   for (const id of new Set(t.history[0].flatMap((r) => r.ids))) {
-    career.ranking[id] = (career.ranking[id] ?? 0) + def.rankingPoints * share(id);
+    // A private match gives no ranking points, and a legend has no place in the ranking.
+    if (def.rankingPoints > 0) career.ranking[id] = (career.ranking[id] ?? 0) + def.rankingPoints * share(id);
     if (id === YOU) continue;
     const record = person(career, id);
     record.tournaments++;
@@ -286,12 +295,14 @@ function settleTournament(career: Career, def: TournamentDef, t: TournamentState
   const ladder = TOURNAMENTS.indexOf(def);
   const opened = ladder >= 0 && place === 1 && !career.trophies[def.id] ? (TOURNAMENTS[ladder + 1] ?? null) : null;
   // A rival's match is a private game. It is not counted as a tournament and leaves no trophy.
-  if (place === 1 && def.special?.kind !== 'rival') {
+  if (place === 1 && !isPrivateMatch(def)) {
     career.stats.tournamentsWon++;
     const trophy = (career.trophies[def.id] ??= { wins: 0, firstAt: now });
     trophy.wins++;
   }
-  const reputation = Math.round(def.reputation * share(YOU) + t.handReputation);
+  // A champion who wins the title again earns more for it.
+  const defended = place === 1 && defending(career, def) ? 1 + DEFENCE.reputationBonus : 1;
+  const reputation = Math.round(def.reputation * share(YOU) * defended + t.handReputation);
   career.reputation += reputation;
 
   const worldAfter = worldRank(career);

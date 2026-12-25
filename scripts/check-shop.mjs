@@ -140,7 +140,7 @@ for (const [name, viewport] of [['desktop', { width: 1366, height: 768 }], ['pho
   check(`${name}: purchases are in the ledger`, /Shop: Classic ivory tiles/.test(await text()) && /Shop: Potted bamboo/.test(await text()));
   await page.click('[data-act="back"]');
   await page.click('[data-act="stats"]');
-  check(`${name}: statistics show the money spent`, /Spent in the shop\s*\$4,500/.test(await text()));
+  check(`${name}: statistics show the money spent`, /Spent in the shop and on the club\s*\$4,500/.test(await text()));
   await page.reload();
   await page.click('[data-game="three"]');
   await page.click('[data-act="career"]');

@@ -1557,3 +1557,10 @@ p.account-line { display: block; text-align: center; }
   .btn-grid .btn { font-size: 14.5px; }
   .day { width: 46px; font-size: 15px; }
 }
+
+.avatar.frame-hall .mini-tile { box-shadow: 0 0 0 2px #fff6d0, 0 0 0 5px #d9b45a, 0 0 0 6.5px #5c120d, 0 0 0 8px #f1dc9c, 0 0 18px rgba(241, 200, 90, 1); }
+
+/* Endgame: club, legends, Hall of Fame */
+.stars { color: var(--gold, #d9b25a); letter-spacing: 2px; white-space: nowrap; }
+.wall { flex-wrap: wrap; gap: 14px; justify-content: center; }
+.wall-name { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 92px; text-align: center; font-size: 12px; line-height: 1.25; }

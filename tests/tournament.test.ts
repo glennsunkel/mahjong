@@ -6,6 +6,7 @@ import { seededRng } from '../src/engine/tiles';
 import { ACHIEVEMENTS, TOURNAMENTS, VENUES } from '../src/career/config';
 import { CATALOGUE } from '../src/career/catalogue';
 import { DESTINATIONS } from '../src/career/world';
+import { CLUB, LEGENDS } from '../src/career/endgameData';
 import { YOU, newCareer, opponentsOf, upgradeCareer, worldRank, worldRanking, type Career } from '../src/career/career';
 import { ROSTER, rosterPlayer } from '../src/career/roster';
 import { makeTableSim } from '../src/career/simulate';
@@ -261,6 +262,13 @@ describe('achievements and older saves', () => {
     c.rankBest = 1;
     for (const t of TOURNAMENTS) await win(c, t.id);
     c.stats.bestBeaten = 5;
+    // The rest of the Hall of Fame: the top rank, a season at number one, title defences, the legends, prize money and a five-star club.
+    c.reputation = 50_000;
+    c.stats.seasonsAtOne = 1;
+    c.stats.titleDefences = 3;
+    c.stats.prizeMoney = 10_000_000;
+    for (const l of LEGENDS) c.legendWins[l.id] = 1;
+    c.club = { name: 'Club', tier: 2, tables: 12, renovation: 3, staff: CLUB.staff.map((x) => x.id), members: ROSTER.filter((p) => p.skill === 'master').slice(0, 3).map((p) => p.id), till: 0, hosted: 3 };
     // A win in every destination, for the Globetrotter.
     for (const d of DESTINATIONS) c.cityWins[d.code] = 1;
     // Twenty bought items, for the Collector.

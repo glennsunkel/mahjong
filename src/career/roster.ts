@@ -6,6 +6,7 @@
  * so add new players at the end of a home's list and never reorder the lists.
  */
 import { skillRank, type Personality, type Skill, type Style } from '../engine/personalities';
+import { LEGENDS } from './endgameData';
 
 export interface RosterPlayer extends Personality {
   id: string;
@@ -161,7 +162,10 @@ export const ROSTER: RosterPlayer[] = Object.entries(BY_HOME).flatMap(([home, { 
   players.map(([name, skill, style], i) => ({ id: `${code}${i + 1}`, name, home, skill, style, avatar: AVATAR_KINDS[(i + code.charCodeAt(1)) % AVATAR_KINDS.length] })),
 );
 
-const BY_ID = new Map(ROSTER.map((p) => [p.id, p]));
+/** The legends are not in the roster: they play no tournaments and have no world ranking. They can still be looked up by id. */
+export const LEGEND_PLAYERS: RosterPlayer[] = LEGENDS.map((l) => ({ id: l.id, name: l.name, home: l.home, skill: 'master', style: l.style, avatar: l.avatar }));
+
+const BY_ID = new Map([...ROSTER, ...LEGEND_PLAYERS].map((p) => [p.id, p]));
 const BY_NAME = new Map(ROSTER.map((p) => [p.name, p]));
 
 export const rosterPlayer = (id: string): RosterPlayer | undefined => BY_ID.get(id);

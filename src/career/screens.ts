@@ -3,13 +3,15 @@ import { personalityLabel } from '../engine/personalities';
 import type { SaveStore } from '../save/store';
 import { closePanel, esc, on, openPanel } from '../ui/panel';
 import { miniTile } from '../ui/tileArt';
-import { ACHIEVEMENTS, AVATARS, CAREER, LATER, RANKS, STARTER_TABLES, STARTER_TILES, TOURNAMENTS, VENUES, type AchievementDef, type TournamentDef, type Venue } from './config';
+import { ACHIEVEMENTS, AVATARS, CAREER, RANKS, STARTER_TABLES, STARTER_TILES, TOURNAMENTS, VENUES, type AchievementDef, type TournamentDef, type Venue } from './config';
 import { RECOVERY_VENUE, YOU, buyIn, careerKey, formatMoney, isCareer, needsRecovery, newCareer, nextRank, opponentsOf, pointMoney, rankOf, upgradeCareer, venueAccess, venueById, worldRank, worldRanking, type Career, type Settlement } from './career';
 import { ROSTER, rosterPlayer } from './roster';
 import type { Item } from './catalogue';
 import { homeVenue, using } from './shop';
 import { createShopScreens } from './shopScreens';
 import { createDepthScreens, newsHtml } from './depthScreens';
+import { createEndgameScreens } from './endgameScreens';
+import { defending } from './endgame';
 import { cityVenue, cityVenueId } from './depth';
 import { DESTINATIONS } from './world';
 import { playsAs, prizeFor, roundsText, stageName, tableOpponents, tournamentAccess, tournamentById, type StageOutcome, type TableResult, type TournamentOutcome } from './tournament';
@@ -173,6 +175,7 @@ export function createCareerScreens(host: CareerHost) {
       `
       ${header(career)}
       <p class="season-line" data-season>${depth.seasonLine(career)}</p>
+      ${endgame.clubLine(career) ? `<p class="sub" data-club-line>${endgame.clubLine(career)}</p>` : ''}
       ${news}
       ${
         active
@@ -194,13 +197,14 @@ export function createCareerScreens(host: CareerHost) {
         <button class="btn plain" data-act="rankings">World ranking</button>
         <button class="btn plain" data-act="room">My Mahjong room</button>
         <button class="btn plain" data-act="shop">Shop</button>
+        <button class="btn plain" data-act="club">My club</button>
+        <button class="btn plain" data-act="legends">Legends</button>
+        <button class="btn plain" data-act="hall">Hall of Fame</button>
         <button class="btn plain" data-act="cabinet">Trophies and achievements</button>
         <button class="btn plain" data-act="stats">Career statistics</button>
         <button class="btn plain" data-act="ledger">Money in and out</button>
       </div>
       ${recent ? `<h3>Recent results</h3><ul class="lines three">${recent}</ul>` : ''}
-      <h3>Not built yet</h3>
-      <p class="sub">${LATER.join(' · ')}. These come in later versions of career mode.</p>
       <div class="btn-row"><button class="btn plain" data-act="back">All careers</button></div>
     `,
       true,
@@ -230,6 +234,12 @@ export function createCareerScreens(host: CareerHost) {
           return depth.showRivals(slot);
         case 'sponsors':
           return depth.showSponsors(slot);
+        case 'club':
+          return endgame.showClub(slot);
+        case 'legends':
+          return endgame.showLegends(slot);
+        case 'hall':
+          return endgame.showHall(slot);
         case 'room':
           return shop.showRoom(slot);
         case 'shop':
@@ -351,7 +361,7 @@ export function createCareerScreens(host: CareerHost) {
         ${line('Balance', formatMoney(career.wallet))}
         ${line('Won in total', formatMoney(st.earned))}
         ${line('Lost in total', formatMoney(st.lost))}
-        ${line('Spent in the shop', formatMoney(st.spent))}
+        ${line('Spent in the shop and on the club', formatMoney(st.spent))}
         ${line('Profit at the table since the start', formatMoney(st.earned - st.lost, true))}
         ${line('Highest balance', formatMoney(st.highestBalance))}
       </ul>
@@ -412,10 +422,11 @@ export function createCareerScreens(host: CareerHost) {
         <div class="venue-text">
           <b>${esc(def.name)} <small>${def.players} players${def.major ? ' · major' : ''}</small></b>
           <span>${esc(def.blurb)}</span>
-          <span>Entry ${formatMoney(def.entryFee)} · prizes ${formatMoney(prizeFor(def, 1))}, ${formatMoney(prizeFor(def, 2))}, ${formatMoney(prizeFor(def, 3))}</span>
+          <span>${defending(career, def) ? 'No entry fee for the defending champion' : `Entry ${formatMoney(def.entryFee)}`} · prizes ${formatMoney(prizeFor(def, 1))}, ${formatMoney(prizeFor(def, 2))}, ${formatMoney(prizeFor(def, 3))}</span>
           <span>${stages}</span>
           ${def.sharpen > 0 ? `<span>Every player plays ${def.sharpen === 1 ? 'one level' : 'two levels'} above their usual game here.</span>` : ''}
           ${trophy ? `<span class="won">Won ${trophy.wins === 1 ? 'once' : `${trophy.wins} times`}</span>` : ''}
+          ${career.held[def.id] ? `<span class="won" data-held>${defending(career, def) ? 'You hold this title. Win it this season to defend it.' : `You hold this title${career.held[def.id].defences ? ` and have defended it ${career.held[def.id].defences === 1 ? 'once' : `${career.held[def.id].defences} times`}` : ''}.`}</span>` : ''}
           ${access.open ? '' : `<span class="why">${access.reason}</span>`}
         </div>
         ${access.open ? `<button class="btn small green" data-enter="${def.id}">Enter</button>` : `<span class="lock">${trophy ? 'Won' : 'Locked'}</span>`}
@@ -489,7 +500,7 @@ export function createCareerScreens(host: CareerHost) {
     if (!career || !def) return showDashboard(slot);
     const panel = openPanel(`
       <h2>Withdraw from the ${esc(def.name)}?</h2>
-      <p class="sub">You go out at this stage. The entry fee of ${formatMoney(def.entryFee)} is not paid back.</p>
+      <p class="sub">You go out at this stage. ${def.special?.kind === 'club' ? `The hosting cost of ${formatMoney(def.entryFee)}` : def.special?.kind === 'legend' ? `The stake of ${formatMoney(def.entryFee)}` : `The entry fee`} is not paid back.</p>
       <div class="btn-row">
         <button class="btn plain" data-act="stay">Stay in</button>
         <button class="btn" data-act="go">Withdraw</button>
@@ -523,11 +534,15 @@ export function createCareerScreens(host: CareerHost) {
     on(panel, '[data-act="onward"]', () => (s.outcome ? showOutcome(slot, s.outcome) : showHub(slot)));
   }
 
+  /** Where the second button of the outcome screen goes, for the kinds that have their own screen. */
+  const MORE: Record<string, string> = { club: 'My club', legend: 'Legends' };
+
   /** Shown when the tournament is over for the player. */
   function showOutcome(slot: number, o: TournamentOutcome): void {
     const career = read(slot);
     if (!career) return showSlots();
-    const title = o.place === 1 ? `You won the ${o.def.name}` : o.place ? `${place(o.place)} place` : `Out in the ${stageName(o.def, o.stage).toLowerCase()}`;
+    const legend = o.def.special?.kind === 'legend' ? rosterPlayer(o.def.special.fieldIds?.[0] ?? '') : undefined;
+    const title = legend ? (o.place === 1 ? `You defeated ${legend.name}` : `${legend.name} is not defeated`) : o.place === 1 ? `You won the ${o.def.name}` : o.place ? `${place(o.place)} place` : `Out in the ${stageName(o.def, o.stage).toLowerCase()}`;
     const moved = o.worldBefore - o.worldAfter;
     const news = newsHtml(career);
     if (news) write(slot, career);
@@ -547,12 +562,17 @@ export function createCareerScreens(host: CareerHost) {
       ${news}
       <div class="btn-row">
         <button class="btn plain" data-act="home">Career</button>
-        <button class="btn" data-act="more">${o.def.special ? 'Season calendar' : 'Tournaments'}</button>
+        <button class="btn" data-act="more">${MORE[o.def.special?.kind ?? ''] ?? (o.def.special ? 'Season calendar' : 'Tournaments')}</button>
       </div>
     `);
     if (o.prize > 0) host.coins();
     on(panel, '[data-act="home"]', () => showDashboard(slot));
-    on(panel, '[data-act="more"]', () => (o.def.special ? depth.showCalendar(slot) : showTournaments(slot)));
+    on(panel, '[data-act="more"]', () => {
+      const kind = o.def.special?.kind;
+      if (kind === 'club') return endgame.showClub(slot);
+      if (kind === 'legend') return endgame.showLegends(slot);
+      return o.def.special ? depth.showCalendar(slot) : showTournaments(slot);
+    });
   }
 
   function showRankings(slot: number): void {
@@ -616,6 +636,7 @@ export function createCareerScreens(host: CareerHost) {
 
   const shop = createShopScreens({ host, read, write, header, showDashboard, showSlots });
   const depth = createDepthScreens({ host, read, write, header, showDashboard, showSlots, showHub, showTournaments });
+  const endgame = createEndgameScreens({ host, read, write, header, showDashboard, showSlots, showHub, showTournaments });
 
   return { showSlots, showDashboard, showSettlement, showHub, showStage, showWaiting, showShop: shop.showShop, showRoom: shop.showRoom };
 }
